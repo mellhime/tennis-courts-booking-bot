@@ -1,0 +1,7 @@
+.env
+.seen_slots.json
+logs/
+__pycache__/
+*.py[cod]
+.claude
+.codex
