@@ -6,7 +6,7 @@
 
 ## Запрос
 
-`POST` на `API_URL` (`https://reservi.ru/api-fit1c/json/v2/`), ключ берётся из `API_KEY` (см. настройку `.env` в README).
+`POST` на `API_URL` (`https://reservi.ru/api-fit1c/json/v2/`), ключ берётся из `API_KEY` (окружение или `.env`).
 
 Тело — JSON, но с `Content-Type: text/plain;charset=UTF-8`, как у виджета. Заголовки `Origin` и `Referer` указывают на
 сайт ТЦ, `User-Agent` — браузерный; обязательны ли они, не проверялось.
