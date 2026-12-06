@@ -1,0 +1,233 @@
+{
+  "isError": false,
+  "Message": "",
+  "arClub": {
+    "5a810c4f-9f36-11ea-bbca-0050568bac88": {
+      "id": "5a810c4f-9f36-11ea-bbca-0050568bac88",
+      "title": "КРЫТЫЕ КОРТЫ ГРУНТ",
+      "countries": [
+        "RU"
+      ],
+      "current": true,
+      "auth_message_to_user": "Код подтверждения будет приходить в WhatsApp, поэтому необходимо указать номер, привязанный к WhatsApp.",
+      "free_registration": false,
+      "time_zone": "Europe/Moscow",
+      "timestamp": 1796124172,
+      "parent": null,
+      "header_text": "ВНИМАНИЕ! ЧЕРЕЗ РАЗДЕЛ \"МАГАЗИН\" НЕЛЬЗЯ ЗАБРОНИРОВАТЬ КОРТ! ДЛЯ БРОНИ, ПОЖАЛУЙСТА, ПЕРЕЙДИТЕ В РАЗДЕЛ \"РАСПИСАНИЕ\" "
+    },
+    "53f148cf-9f36-11ea-bbca-0050568bac88": {
+      "id": "53f148cf-9f36-11ea-bbca-0050568bac88",
+      "title": "КРЫТЫЕ КОРТЫ ХАРД",
+      "countries": [
+        "RU"
+      ],
+      "current": false,
+      "auth_message_to_user": "Код подтверждения будет приходить в WhatsApp, поэтому необходимо указать номер, привязанный к WhatsApp.",
+      "free_registration": false,
+      "time_zone": "Europe/Moscow",
+      "timestamp": 1796124183,
+      "parent": null,
+      "header_text": "ВНИМАНИЕ! ЧЕРЕЗ РАЗДЕЛ \"МАГАЗИН\" НЕЛЬЗЯ ЗАБРОНИРОВАТЬ КОРТ! ДЛЯ БРОНИ, ПОЖАЛУЙСТА, ПЕРЕЙДИТЕ В РАЗДЕЛ \"РАСПИСАНИЕ\" "
+    }
+  },
+  "_debug": {
+    "club_workload": [
+      {
+        "data_send": {
+          "club_id": "5a810c4f-9f36-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": {
+            "count": 0
+          }
+        }
+      }
+    ],
+    "rental_services": [
+      {
+        "data_send": {
+          "start_date": "2026-12-06 00:00",
+          "end_date": "2027-01-09 23:59",
+          "club_id": "5a810c4f-9f36-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": [
+            {
+              "id": "a9088872-c224-11eb-bbe3-005056830fce",
+              "title": "Крытый корт Грунт до 3 человек ",
+              "parent": {
+                "id": "bf62933f-bec8-11eb-bbe3-005056830fce",
+                "title": "13 Сайт ",
+                "sort_order": 340
+              },
+              "price": "2600",
+              "description": "Крытый корт Грунт ",
+              "payment_required": true,
+              "sort_order": 999999,
+              "no_booking_available": false,
+              "seance_length": 60,
+              "resources_count": null,
+              "resources": [],
+              "optional_services": []
+            },
+            {
+              "id": "eaea463a-c224-11eb-bbe3-005056830fce",
+              "title": "Крытый корт Грунт от 3 человек",
+              "parent": {
+                "id": "bf62933f-bec8-11eb-bbe3-005056830fce",
+                "title": "13 Сайт ",
+                "sort_order": 340
+              },
+              "price": "3400",
+              "description": "Крытый корт Грунт ",
+              "payment_required": true,
+              "sort_order": 999999,
+              "no_booking_available": false,
+              "seance_length": 60,
+              "resources_count": null,
+              "resources": [],
+              "optional_services": []
+            }
+          ]
+        }
+      }
+    ],
+    "rental_rooms": [
+      {
+        "data_send": {
+          "service_id": "a9088872-c224-11eb-bbe3-005056830fce",
+          "club_id": "5a810c4f-9f36-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": [
+            {
+              "id": "9782ec99-9f36-11ea-bbca-0050568bac88",
+              "title": "Корт №1",
+              "description": "Оборудован искусственным освещением, а применение экологичных материалов и окружение природы подарит ощущение летней тренировки в лесу.",
+              "photo": "https://example.com/files/9782ec99-9f36-11ea-bbca-0050568bac88-244774.jpg",
+              "capacity": 5,
+              "area": null,
+              "pictures": [],
+              "sort_order": 320,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "ba8c12c6-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №2",
+              "description": "Оборудован искусственным освещением, а применение экологичных материалов и окружение природы подарит ощущение летней тренировки в лесу.",
+              "photo": "https://example.com/files/ba8c12c6-9f57-11ea-bbca-0050568bac88-244774.jpg",
+              "capacity": 5,
+              "area": null,
+              "pictures": [],
+              "sort_order": 330,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "c0e82553-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №4",
+              "description": null,
+              "photo": "https://example.com/files/c0e82553-9f57-11ea-bbca-0050568bac88-244774.jpg",
+              "capacity": null,
+              "area": null,
+              "pictures": [],
+              "sort_order": 350,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "c0e82554-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №5",
+              "description": "Оборудован искусственным освещением, а применение экологичных материалов и окружение природы подарит ощущение летней тренировки в лесу.",
+              "photo": "https://example.com/files/c0e82554-9f57-11ea-bbca-0050568bac88-244774.jpg",
+              "capacity": 5,
+              "area": null,
+              "pictures": [],
+              "sort_order": 360,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "c76b05e6-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №6",
+              "description": " Оборудован искусственным освещением, а применение экологичных материалов и окружение природы подарит ощущение летней тренировки в лесу.",
+              "photo": "https://example.com/files/c76b05e6-9f57-11ea-bbca-0050568bac88-244774.jpg",
+              "capacity": null,
+              "area": null,
+              "pictures": [],
+              "sort_order": 370,
+              "resources_used": false,
+              "price": 2600
+            }
+          ]
+        }
+      }
+    ],
+    "rental_times": [
+      {
+        "data_send": {
+          "start_date": "2026-12-06 00:00",
+          "end_date": "2026-12-13 23:59",
+          "club_id": "5a810c4f-9f36-11ea-bbca-0050568bac88",
+          "service_id": "a9088872-c224-11eb-bbe3-005056830fce",
+          "room_id": "9782ec99-9f36-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": [
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2026-12-07 07:00",
+              "rental_id": null,
+              "price": 2600,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "11:00",
+              "seance_length": 60,
+              "date_time": "2026-12-08 11:00",
+              "rental_id": null,
+              "price": 3800,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2026-12-12 22:00",
+              "rental_id": null,
+              "price": 2900,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2026-12-13 07:00",
+              "rental_id": null,
+              "price": 3600,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2026-12-13 22:00",
+              "rental_id": null,
+              "price": 2900,
+              "service_title": null,
+              "is_busy": false
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

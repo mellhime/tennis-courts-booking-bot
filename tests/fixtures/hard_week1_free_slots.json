@@ -1,0 +1,293 @@
+{
+  "isError": false,
+  "Message": "",
+  "arClub": {
+    "5a810c4f-9f36-11ea-bbca-0050568bac88": {
+      "id": "5a810c4f-9f36-11ea-bbca-0050568bac88",
+      "title": "КРЫТЫЕ КОРТЫ ГРУНТ",
+      "countries": [
+        "RU"
+      ],
+      "current": false,
+      "auth_message_to_user": "Код подтверждения будет приходить в WhatsApp, поэтому необходимо указать номер, привязанный к WhatsApp.",
+      "free_registration": false,
+      "time_zone": "Europe/Moscow",
+      "timestamp": 1796124172,
+      "parent": null,
+      "header_text": "ВНИМАНИЕ! ЧЕРЕЗ РАЗДЕЛ \"МАГАЗИН\" НЕЛЬЗЯ ЗАБРОНИРОВАТЬ КОРТ! ДЛЯ БРОНИ, ПОЖАЛУЙСТА, ПЕРЕЙДИТЕ В РАЗДЕЛ \"РАСПИСАНИЕ\" "
+    },
+    "53f148cf-9f36-11ea-bbca-0050568bac88": {
+      "id": "53f148cf-9f36-11ea-bbca-0050568bac88",
+      "title": "КРЫТЫЕ КОРТЫ ХАРД",
+      "countries": [
+        "RU"
+      ],
+      "current": true,
+      "auth_message_to_user": "Код подтверждения будет приходить в WhatsApp, поэтому необходимо указать номер, привязанный к WhatsApp.",
+      "free_registration": false,
+      "time_zone": "Europe/Moscow",
+      "timestamp": 1796124183,
+      "parent": null,
+      "header_text": "ВНИМАНИЕ! ЧЕРЕЗ РАЗДЕЛ \"МАГАЗИН\" НЕЛЬЗЯ ЗАБРОНИРОВАТЬ КОРТ! ДЛЯ БРОНИ, ПОЖАЛУЙСТА, ПЕРЕЙДИТЕ В РАЗДЕЛ \"РАСПИСАНИЕ\" "
+    }
+  },
+  "_debug": {
+    "club_workload": [
+      {
+        "data_send": {
+          "club_id": "53f148cf-9f36-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": {
+            "count": 0
+          }
+        }
+      }
+    ],
+    "rental_services": [
+      {
+        "data_send": {
+          "start_date": "2026-12-06 00:00",
+          "end_date": "2027-01-09 23:59",
+          "club_id": "53f148cf-9f36-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": [
+            {
+              "id": "fab7c4cc-c223-11eb-bbe3-005056830fce",
+              "title": "Крытый корт Хард  от 4 человек",
+              "parent": {
+                "id": "bf62933f-bec8-11eb-bbe3-005056830fce",
+                "title": "13 Сайт ",
+                "sort_order": 340
+              },
+              "price": "3100",
+              "description": "корт 2",
+              "payment_required": true,
+              "sort_order": 999999,
+              "no_booking_available": false,
+              "seance_length": 60,
+              "resources_count": null,
+              "resources": [],
+              "optional_services": []
+            },
+            {
+              "id": "6b9ec62e-c223-11eb-bbe3-005056830fce",
+              "title": "Крытый корт Хард до 4 человек ",
+              "parent": {
+                "id": "bf62933f-bec8-11eb-bbe3-005056830fce",
+                "title": "13 Сайт ",
+                "sort_order": 340
+              },
+              "price": "2600",
+              "description": "крытый корт 10-ка ",
+              "payment_required": true,
+              "sort_order": 999999,
+              "no_booking_available": false,
+              "seance_length": 60,
+              "resources_count": null,
+              "resources": [],
+              "optional_services": []
+            }
+          ]
+        }
+      }
+    ],
+    "rental_rooms": [
+      {
+        "data_send": {
+          "service_id": "fab7c4cc-c223-11eb-bbe3-005056830fce",
+          "club_id": "53f148cf-9f36-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": [
+            {
+              "id": "54c38bd0-9f55-11ea-bbca-0050568bac88",
+              "title": "Корт №1",
+              "description": "Корт №1",
+              "photo": "https://example.com/files/54c38bd0-9f55-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": 4,
+              "area": 624.28,
+              "pictures": [],
+              "sort_order": 200,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "0f284b64-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №2",
+              "description": "Корт №2 ",
+              "photo": "https://example.com/files/0f284b64-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 624.28,
+              "pictures": [],
+              "sort_order": 210,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "0f284b65-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №3",
+              "description": "Корт №3 ",
+              "photo": "https://example.com/files/0f284b65-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 669.2,
+              "pictures": [],
+              "sort_order": 220,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "1bfe462d-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №4",
+              "description": "Корт №4",
+              "photo": "https://example.com/files/1bfe462d-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 669.2,
+              "pictures": [],
+              "sort_order": 230,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "1bfe462e-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №5",
+              "description": "Корт №5 ",
+              "photo": "https://example.com/files/1bfe462e-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 669.2,
+              "pictures": [],
+              "sort_order": 240,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "22ac16fe-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №6",
+              "description": "Корт №6 ",
+              "photo": "https://example.com/files/22ac16fe-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 669.2,
+              "pictures": [],
+              "sort_order": 250,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "22ac16ff-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №7",
+              "description": "Корт №7 ",
+              "photo": "https://example.com/files/22ac16ff-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 669.2,
+              "pictures": [],
+              "sort_order": 260,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "22ac1700-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №8",
+              "description": "Корт №8",
+              "photo": "https://example.com/files/22ac1700-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 669.2,
+              "pictures": [],
+              "sort_order": 270,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "2b189aca-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №9",
+              "description": "Корт №10 ",
+              "photo": "https://example.com/files/2b189aca-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 624.28,
+              "pictures": [],
+              "sort_order": 280,
+              "resources_used": false,
+              "price": 2600
+            },
+            {
+              "id": "2b189acb-9f57-11ea-bbca-0050568bac88",
+              "title": "Корт №10",
+              "description": "Корт №10",
+              "photo": "https://example.com/files/2b189acb-9f57-11ea-bbca-0050568bac88-149420.jpg",
+              "capacity": null,
+              "area": 624.28,
+              "pictures": [],
+              "sort_order": 290,
+              "resources_used": false,
+              "price": 2600
+            }
+          ]
+        }
+      }
+    ],
+    "rental_times": [
+      {
+        "data_send": {
+          "start_date": "2026-12-13 00:00",
+          "end_date": "2026-12-20 23:59",
+          "club_id": "53f148cf-9f36-11ea-bbca-0050568bac88",
+          "service_id": "fab7c4cc-c223-11eb-bbe3-005056830fce",
+          "room_id": "54c38bd0-9f55-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": [
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2026-12-13 07:00",
+              "rental_id": null,
+              "price": 3900,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2026-12-18 07:00",
+              "rental_id": null,
+              "price": 3100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2026-12-19 22:00",
+              "rental_id": null,
+              "price": 3400,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2026-12-20 07:00",
+              "rental_id": null,
+              "price": 3900,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2026-12-20 22:00",
+              "rental_id": null,
+              "price": 3400,
+              "service_title": null,
+              "is_busy": false
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
