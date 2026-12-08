@@ -5,10 +5,11 @@ import json
 import sys
 from datetime import date, datetime
 
-from tennis_booking.api_client import ApiError, CalendarApi
+from tennis_booking.api_client import CalendarApi
 from tennis_booking.config import api_settings, load_env_file
 from tennis_booking.court_service import CourtService, moscow_now
 from tennis_booking.models import MonthCheck, Slot
+from tennis_booking.responses import ApiError
 
 WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
 

@@ -1,14 +1,15 @@
-"""HTTP-клиент API календаря 1С:Фитнес. Устройство API — в docs/api.md."""
+"""HTTP-клиент API календаря 1С:Фитнес: запрос, повтор, ошибки API.
+
+Разбор ответов — в responses.py, устройство API — в docs/api.md.
+"""
 
 import json
 import time
 import urllib.request
-from collections.abc import Callable, Iterable
-from datetime import datetime
-from typing import Any
 
 from tennis_booking.config import ApiSettings
-from tennis_booking.models import Club, Court, Service, Slot, Week
+from tennis_booking.models import Club, Court, Service, Week
+from tennis_booking.responses import ApiError, Json, parse_clubs, parse_courts, parse_services, parse_week
 
 HEADERS = {
     'Content-Type': 'text/plain;charset=UTF-8',
@@ -20,125 +21,67 @@ HEADERS = {
     ),
 }
 
-DATE_TIME = '%Y-%m-%d %H:%M'
 
-type Json = dict[str, Any]
-
-
-class ApiError(Exception):
-    """API вернуло ответ, которому нельзя доверять."""
+def calendar_request(
+    api_key: str, club_id: str = '', week: int = 0, service_id: str | None = None, room_id: str | None = None
+) -> Json:
+    """Тело запроса getFitCalendar, как у виджета. Без service_id и room_id API подставит первые тариф и корт."""
+    params = {
+        'salonId': club_id,
+        'calendarType': 'rent',
+        'getAll': 'N',
+        'one_list': True,
+        'week_current': week,
+        'service_id': service_id,
+        'room_id': room_id,
+    }
+    return {
+        'method': 'getFitCalendar',
+        'params': {name: value for name, value in params.items() if value is not None},
+        'lang': 'ru',
+        'host_type': '',
+        'api_key': api_key,
+    }
 
 
 class CalendarApi:
-    def __init__(self, settings: ApiSettings, request_delay: float = 0.5) -> None:
+    def __init__(self, settings: ApiSettings, request_delay: float = 0.5, retry_delay: float = 60) -> None:
         self.settings = settings
         self.request_delay = request_delay
+        self.retry_delay = retry_delay  # пауза перед повтором, когда 1С временно недоступна
 
     def clubs(self) -> list[Club]:
-        clubs = self._call().get('arClub')
-        if not clubs:
-            raise ApiError('в ответе нет списка клубов arClub')
-        return _parse('клуб', clubs.values(), lambda raw: Club(id=raw['id'], title=raw['title']))
+        return parse_clubs(self._call())
 
     def services(self, club: Club) -> list[Service]:
-        response = self._call(club.id)
-        services = _parse('услуга', debug_data(response, 'rental_services', club_id=club.id), _service)
-        if not services:
-            raise ApiError(f'{club.title}: нет услуг аренды')
-        return services
+        return parse_services(self._call(club.id), club)
 
     def courts(self, club: Club, service: Service) -> list[Court]:
         """Корты клуба, доступные по тарифу `service`; по нему же потом запрашиваются слоты."""
-        response = self._call(club.id, service_id=service.id)
-        rooms = debug_data(response, 'rental_rooms', club_id=club.id, service_id=service.id)
-        return _parse('корт', rooms, lambda raw: Court(club=club, id=raw['id'], title=raw['title'], service=service))
+        return parse_courts(self._call(club.id, service_id=service.id), club, service)
 
     def free_slots(self, court: Court, week: int) -> Week:
         """Свободные слоты корта за неделю `week` от сегодняшнего дня (0 — текущая)."""
-        response = self._call(court.club.id, week, court.service.id, court.id)
-        expected = {'club_id': court.club.id, 'service_id': court.service.id, 'room_id': court.id}
-        times = debug_data(response, 'rental_times', **expected)
-        sent = response['_debug']['rental_times'][0]['data_send']  # уже сверен в debug_data
-        slots = _parse(
-            'слот',
-            (raw for raw in times if not raw.get('is_busy')),
-            lambda raw: Slot(
-                court=court,
-                starts_at=datetime.strptime(raw['date_time'], DATE_TIME),
-                length_min=int(raw['seance_length']),
-                price=int(raw['price']),
-            ),
-        )
-        [(first_day, last_day)] = _parse(
-            'окно недели',
-            [sent],
-            lambda raw: (
-                datetime.strptime(raw['start_date'], DATE_TIME).date(),
-                datetime.strptime(raw['end_date'], DATE_TIME).date(),
-            ),
-        )
-        return Week(first_day=first_day, last_day=last_day, slots=tuple(slots))
+        return parse_week(self._call(court.club.id, week, court.service.id, court.id), court)
 
     def _call(
         self, club_id: str = '', week: int = 0, service_id: str | None = None, room_id: str | None = None
     ) -> Json:
-        params: Json = {
-            'salonId': club_id,
-            'calendarType': 'rent',
-            'getAll': 'N',
-            'one_list': True,
-            'week_current': week,
-        }
-        if service_id:
-            params['service_id'] = service_id
-        if room_id:
-            params['room_id'] = room_id
+        body = calendar_request(self.settings.key, club_id, week, service_id, room_id)
+        data = self._post(body)
+        if data.get('error'):  # «1С: Сервер временно не доступен, повторите попытку через минуту» — один повтор
+            time.sleep(self.retry_delay)
+            data = self._post(body)
 
-        body = {
-            'method': 'getFitCalendar',
-            'params': params,
-            'lang': 'ru',
-            'host_type': '',
-            'api_key': self.settings.key,
-        }
+        if data.get('isError') or data.get('error'):
+            raise ApiError(data.get('Message') or 'unknown API error')
+        return data
+
+    def _post(self, body: Json) -> Json:
         request = urllib.request.Request(
             self.settings.url, data=json.dumps(body).encode(), headers=HEADERS, method='POST'
         )
         with urllib.request.urlopen(request, timeout=30) as response:
             data = json.loads(response.read().decode())
         time.sleep(self.request_delay)
-
-        if data.get('isError') or data.get('error'):
-            raise ApiError(data.get('Message') or 'unknown API error')
-        if data.get('_debug') is None:
-            raise ApiError('в ответе нет _debug — похоже, отладочный вывод отключили, нужен разбор SLIDER.LIST')
         return data
-
-
-def debug_data(response: Json, key: str, **expected: str) -> list[Json]:
-    """Возвращает `data` вызова 1С `key`, проверив, что он сделан для ожидаемых ID.
-
-    Для неизвестных ID API молча подставляет значения по умолчанию, поэтому расхождение в `data_send` — ошибка.
-    """
-    calls = (response.get('_debug') or {}).get(key)
-    if not calls:
-        raise ApiError(f'в ответе нет _debug.{key}')
-    sent = calls[0].get('data_send') or {}
-    for name, value in expected.items():
-        if sent.get(name) != value:
-            raise ApiError(f'{key}: API подставил {name}={sent.get(name)!r} вместо {value!r}')
-    api_response = calls[0].get('data_resp') or {}
-    if not api_response.get('result'):
-        raise ApiError(f'{key}: 1С вернула result={api_response.get("result")!r}')
-    return api_response.get('data') or []
-
-
-def _service(raw: Json) -> Service:
-    return Service(id=raw['id'], title=raw['title'].strip(), price=int(raw['price']))
-
-
-def _parse[Raw, Model](kind: str, items: Iterable[Raw], build: Callable[[Raw], Model]) -> list[Model]:
-    try:
-        return [build(item) for item in items]
-    except (KeyError, TypeError, ValueError) as error:
-        raise ApiError(f'неожиданная структура ответа ({kind}): {error!r}') from error

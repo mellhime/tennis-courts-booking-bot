@@ -2,9 +2,9 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from tennis_booking.api_client import ApiError
 from tennis_booking.court_service import CourtService, small_group_tariff
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot, Week
+from tennis_booking.responses import ApiError
 
 NOW = datetime(2026, 12, 7, 13, 0)  # понедельник
 CLAY = Club(id='clay', title='КРЫТЫЕ КОРТЫ ГРУНТ')

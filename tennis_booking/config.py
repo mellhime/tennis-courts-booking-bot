@@ -17,8 +17,8 @@ class ApiSettings:
 
 @dataclass(frozen=True)
 class TelegramSettings:
-    token: str | None
-    chat_id: str | None
+    token: str
+    owner_chat_id: int  # пока бот отвечает только владельцу
 
 
 def load_env_file(path: Path = ENV_FILE) -> None:
@@ -35,4 +35,8 @@ def api_settings() -> ApiSettings:
 
 
 def telegram_settings() -> TelegramSettings:
-    return TelegramSettings(token=os.environ.get('TG_TOKEN'), chat_id=os.environ.get('TG_CHAT_ID'))
+    token = os.environ.get('TG_TOKEN')
+    chat_id = os.environ.get('TG_CHAT_ID')
+    if not token or not chat_id:
+        raise RuntimeError('TG_TOKEN и TG_CHAT_ID должны быть заданы в .env или окружении')
+    return TelegramSettings(token=token, owner_chat_id=int(chat_id))

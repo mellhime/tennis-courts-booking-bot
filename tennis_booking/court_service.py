@@ -5,8 +5,9 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from tennis_booking.api_client import ApiError, CalendarApi
+from tennis_booking.api_client import CalendarApi
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
+from tennis_booking.responses import ApiError
 
 MOSCOW = ZoneInfo('Europe/Moscow')
 

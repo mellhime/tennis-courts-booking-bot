@@ -5,10 +5,12 @@ description = "Свободные корты ТЦ «Спартак» и увед
 requires-python = ">=3.13"
 dependencies = [
     "python-dotenv>=1.2.4",
+    "python-telegram-bot>=22.8",
 ]
 
 [project.scripts]
 check-courts = "tennis_booking.cli:main"
+courts-bot = "tennis_booking.main:main"
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]
