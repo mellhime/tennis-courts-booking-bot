@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -7,7 +8,7 @@ import pytest
 
 from tennis_booking.models import Club, Court, Service, Slot
 from tennis_booking.responses import ApiError
-from tennis_booking.telegram_bot import DENIED, TELEGRAM_LIMIT, CourtsBot, format_day, parse_day, split_message
+from tennis_booking.telegram_bot import DENIED, FAILED, TELEGRAM_LIMIT, CourtsBot, format_day, parse_day, split_message
 
 OWNER = 111
 STRANGER = 222
@@ -39,11 +40,11 @@ class FakeService:
         return self.slots
 
 
-def send(handler, chat_id: int, args: list[str] = ()) -> list[str]:
+def send(handler, chat_id: int, args: list[str] = (), error: Exception | None = None) -> list[str]:
     """Вызывает обработчик бота как Telegram и возвращает тексты ответов."""
     message = SimpleNamespace(reply_text=AsyncMock())
     update = SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id), effective_message=message)
-    asyncio.run(handler(update, SimpleNamespace(args=list(args))))
+    asyncio.run(handler(update, SimpleNamespace(args=list(args), error=error)))
     return [call.args[0] for call in message.reply_text.await_args_list]
 
 
@@ -133,3 +134,45 @@ def test_help_for_owner():
     [reply] = send(CourtsBot(FakeService(), OWNER).help, OWNER)
 
     assert '/courts' in reply
+
+
+def test_courts_logs_the_check(caplog):
+    caplog.set_level(logging.INFO, logger='tennis_booking')
+
+    send(CourtsBot(FakeService(slots=[slot(HARD, 'Корт №1', 7)]), OWNER).courts, OWNER, ['2026-12-12'])
+
+    assert [r.getMessage().split(' за ')[0] for r in caplog.records] == [
+        '/courts 2026-12-12: проверяю',
+        '/courts 2026-12-12: 1 слотов',
+    ]
+
+
+def test_courts_logs_api_error_as_warning(caplog):
+    service = FakeService(error=ApiError('1C: Сервер временно не доступен'))
+
+    send(CourtsBot(service, OWNER).courts, OWNER, ['2026-12-12'])
+
+    [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
+    assert 'Сервер временно не доступен' in warning.getMessage()
+
+
+def test_refusal_is_logged_without_telegram_id(caplog):
+    caplog.set_level(logging.INFO, logger='tennis_booking')
+
+    send(CourtsBot(FakeService(), OWNER).courts, STRANGER, ['2026-12-12'])
+
+    assert 'Отказ чужому чату' in caplog.text
+    assert str(STRANGER) not in caplog.text
+
+
+def test_unhandled_error_is_logged_with_traceback_and_reported_to_user(caplog):
+    try:
+        raise RuntimeError('сломалось внутри')
+    except RuntimeError as error:
+        failure = error
+
+    replies = send(CourtsBot(FakeService(), OWNER).on_error, OWNER, error=failure)
+
+    [record] = caplog.records
+    assert record.levelname == 'ERROR' and record.exc_info[1] is failure
+    assert replies == [FAILED]

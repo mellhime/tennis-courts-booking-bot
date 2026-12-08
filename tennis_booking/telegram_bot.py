@@ -1,7 +1,9 @@
 """Telegram-бот: свободные корты на дату. Пока отвечает только владельцу."""
 
 import asyncio
+import logging
 import string
+import time
 from datetime import date
 
 from telegram import Update
@@ -19,7 +21,10 @@ HELP = (
     '/help — эта справка.'
 )
 DENIED = 'Бот пока закрытый.'
+FAILED = 'Что-то сломалось, попробуй ещё раз.'
 EDGE_CHARS = string.punctuation + '«»“”„'  # случайные точки, запятые и кавычки вокруг даты
+
+log = logging.getLogger(__name__)
 
 
 class CourtsBot:
@@ -31,11 +36,13 @@ class CourtsBot:
         app = Application.builder().token(token).build()
         app.add_handler(CommandHandler('courts', self.courts))
         app.add_handler(MessageHandler(filters.ALL, self.help))  # /start, /help и любое другое сообщение
+        app.add_error_handler(self.on_error)
         return app
 
     async def help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if await self._deny_stranger(update):
             return
+        log.info('/help')
         await update.effective_message.reply_text(HELP)
 
     async def courts(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -45,21 +52,34 @@ class CourtsBot:
         try:
             day = parse_day(context.args, today=self.service.now().date())
         except ValueError as error:
+            log.info('/courts %s: %s', ' '.join(context.args), error)
             await message.reply_text(str(error))
             return
 
         await message.reply_text(f'Проверяю {day_title(day)}, это около минуты…')
+        log.info('/courts %s: проверяю', day)
+        started = time.monotonic()
         try:
             slots = await asyncio.to_thread(self.service.slots_on, day)  # клиент синхронный, не блокируем бота
         except (ApiError, OSError) as error:
+            log.warning('/courts %s: ошибка за %.0f с: %s', day, time.monotonic() - started, error)
             await message.reply_text(f'Не удалось получить расписание: {error}\nПопробуй позже.')
             return
+        log.info('/courts %s: %d слотов за %.0f с', day, len(slots), time.monotonic() - started)
         for chunk in split_message(format_day(day, slots)):
             await message.reply_text(chunk)
+
+    async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Необработанное исключение в обработчике: в лог с трейсбеком, пользователю — что запрос не выполнен."""
+        log.error('Необработанная ошибка в обработчике', exc_info=context.error)
+        message = getattr(update, 'effective_message', None)
+        if message:
+            await message.reply_text(FAILED)
 
     async def _deny_stranger(self, update: Update) -> bool:
         if update.effective_chat.id == self.owner_chat_id:
             return False
+        log.info('Отказ чужому чату')  # без Telegram ID
         if update.effective_message:
             await update.effective_message.reply_text(DENIED)
         return True

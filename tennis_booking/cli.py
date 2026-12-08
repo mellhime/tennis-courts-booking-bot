@@ -6,7 +6,7 @@ import sys
 from datetime import date, datetime
 
 from tennis_booking.api_client import CalendarApi
-from tennis_booking.config import api_settings, load_env_file
+from tennis_booking.config import api_settings, configure_logging, load_env_file
 from tennis_booking.court_service import CourtService, moscow_now
 from tennis_booking.models import MonthCheck, Slot
 from tennis_booking.responses import ApiError
@@ -60,6 +60,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     load_env_file()
+    configure_logging()
     print(f'[{moscow_now():%Y-%m-%d %H:%M} МСК] Проверяю…', file=sys.stderr)
     try:
         service = CourtService(CalendarApi(api_settings()))

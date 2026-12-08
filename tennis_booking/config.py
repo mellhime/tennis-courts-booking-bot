@@ -1,5 +1,6 @@
-"""Настройки из окружения и файла .env в корне проекта."""
+"""Настройки из окружения и файла .env в корне проекта, настройка логов."""
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ENV_FILE = Path(__file__).resolve().parent.parent / '.env'
+LOG_FORMAT = '%(asctime)s %(levelname)s %(name)s: %(message)s'
+QUIET_LOGGERS = ('httpx', 'httpcore')  # на INFO пишут каждый опрос Telegram — шум
+SECRET_VARIABLES = ('TG_TOKEN', 'API_KEY')  # их значения маскируются во всех строках лога
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,32 @@ class TelegramSettings:
 def load_env_file(path: Path = ENV_FILE) -> None:
     """Добавляет переменные из .env в окружение; уже заданные в окружении не перезаписываются."""
     load_dotenv(path)
+
+
+class RedactingFormatter(logging.Formatter):
+    """Заменяет секреты на *** в готовой строке — вместе с трейсбеками и сообщениями сторонних библиотек.
+
+    python-telegram-bot на DEBUG пишет URL API с токеном бота, поэтому маскировать надо всё, а не отдельные логгеры.
+    """
+
+    def __init__(self, secrets: list[str]) -> None:
+        super().__init__(LOG_FORMAT)
+        self.secrets = [secret for secret in secrets if secret]
+
+    def format(self, record: logging.LogRecord) -> str:
+        text = super().format(record)
+        for secret in self.secrets:
+            text = text.replace(secret, '***')
+        return text
+
+
+def configure_logging() -> None:
+    """Логи — в stderr (на VPS их собирает journald). Уровень — из LOG_LEVEL, по умолчанию INFO; вызывать после .env."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(RedactingFormatter([os.environ.get(name, '') for name in SECRET_VARIABLES]))
+    logging.basicConfig(level=os.environ.get('LOG_LEVEL', 'INFO').upper(), handlers=[handler])
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def api_settings() -> ApiSettings:

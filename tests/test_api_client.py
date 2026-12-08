@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 from datetime import date
 from typing import Any
 
@@ -88,7 +89,7 @@ def test_clubs_raises_on_is_error(api, api_responses):
     assert len(sent) == 1  # повторяется только недоступность 1С
 
 
-def test_clubs_retries_once_when_1c_is_unavailable(api, api_responses):
+def test_clubs_retries_once_when_1c_is_unavailable(api, api_responses, caplog):
     sent = api_responses(load_fixture('error_1c_unavailable.json'), load_fixture('default_response.json'))
 
     clubs = api.clubs()
@@ -96,6 +97,18 @@ def test_clubs_retries_once_when_1c_is_unavailable(api, api_responses):
     assert len(sent) == 2
     assert sent[0].data == sent[1].data
     assert sorted(club.title for club in clubs) == ['КРЫТЫЕ КОРТЫ ГРУНТ', 'КРЫТЫЕ КОРТЫ ХАРД']
+    assert [r.levelname for r in caplog.records] == ['WARNING']
+    assert 'Сервер временно не доступен' in caplog.text and 'повтор' in caplog.text
+
+
+def test_requests_are_logged_at_debug_without_api_key(api, api_responses, caplog):
+    caplog.set_level(logging.DEBUG, logger='tennis_booking')
+    api_responses(load_fixture('hard_week1_free_slots.json'))
+
+    api.free_slots(HARD_COURT_1, week=1)
+
+    assert HARD_COURT_1.id in caplog.text and "'week_current': 1" in caplog.text
+    assert 'test-key' not in caplog.text
 
 
 def test_clubs_raises_when_1c_is_still_unavailable_after_retry(api, api_responses):

@@ -4,6 +4,7 @@
 """
 
 import json
+import logging
 import time
 import urllib.request
 
@@ -20,6 +21,8 @@ HEADERS = {
         '(KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36'
     ),
 }
+
+log = logging.getLogger(__name__)
 
 
 def calendar_request(
@@ -70,6 +73,7 @@ class CalendarApi:
         body = calendar_request(self.settings.key, club_id, week, service_id, room_id)
         data = self._post(body)
         if data.get('error'):  # «1С: Сервер временно не доступен, повторите попытку через минуту» — один повтор
+            log.warning('%s — повтор через %.0f с', data.get('Message'), self.retry_delay)
             time.sleep(self.retry_delay)
             data = self._post(body)
 
@@ -78,10 +82,12 @@ class CalendarApi:
         return data
 
     def _post(self, body: Json) -> Json:
+        started = time.monotonic()
         request = urllib.request.Request(
             self.settings.url, data=json.dumps(body).encode(), headers=HEADERS, method='POST'
         )
         with urllib.request.urlopen(request, timeout=30) as response:
             data = json.loads(response.read().decode())
+        log.debug('getFitCalendar %s: %.1f с', body['params'], time.monotonic() - started)  # без api_key
         time.sleep(self.request_delay)
         return data
