@@ -7,9 +7,11 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-ENV_FILE = Path(__file__).resolve().parent.parent / '.env'
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+ENV_FILE = PROJECT_DIR / '.env'
+DB_FILE = PROJECT_DIR / 'courts-bot.sqlite3'  # состояние бота; в .gitignore — там бывают Telegram ID
 LOG_FORMAT = '%(asctime)s %(levelname)s %(name)s: %(message)s'
-QUIET_LOGGERS = ('httpx', 'httpcore')  # на INFO пишут каждый опрос Telegram — шум
+QUIET_LOGGERS = ('httpx', 'httpcore', 'apscheduler')  # на INFO — каждый опрос Telegram и запуск задачи: шум
 SECRET_VARIABLES = ('TG_TOKEN', 'API_KEY')  # их значения маскируются во всех строках лога
 
 

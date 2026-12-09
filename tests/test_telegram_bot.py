@@ -1,37 +1,70 @@
 import asyncio
 import logging
-from datetime import date, datetime
+import threading
+import time
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from telegram.error import TimedOut
 
-from tennis_booking.models import Club, Court, Service, Slot
+from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
 from tennis_booking.responses import ApiError
-from tennis_booking.telegram_bot import DENIED, FAILED, TELEGRAM_LIMIT, CourtsBot, format_day, parse_day, split_message
+from tennis_booking.storage import Storage
+from tennis_booking.telegram_bot import (
+    DENIED,
+    FAILED,
+    TELEGRAM_LIMIT,
+    WATCH_INTERVAL,
+    CourtsBot,
+    WatchAttempt,
+    format_day,
+    format_status,
+    month_to_watch,
+    parse_day,
+    split_message,
+)
 
 OWNER = 111
 STRANGER = 222
 NOW = datetime(2026, 12, 7, 13, 0)
 DAY = date(2026, 12, 12)
+WATCH_DAY = datetime(2026, 12, 20, 9, 0)
+JANUARY = date(2027, 1, 1)
 CLAY = Club(id='clay', title='КРЫТЫЕ КОРТЫ ГРУНТ')
 HARD = Club(id='hard', title='КРЫТЫЕ КОРТЫ ХАРД')
 
 
-def slot(club: Club, court_title: str, hour: int, price: int = 3400) -> Slot:
+def slot(club: Club, court_title: str, hour: int, price: int = 3400, day: date = DAY) -> Slot:
     service = Service(id=f'{club.id}-small', title='до N человек', price=price)
     court = Court(club=club, id=court_title, title=court_title, service=service)
-    return Slot(court=court, starts_at=datetime(2026, 12, 12, hour), length_min=60, price=price)
+    return Slot(court=court, starts_at=datetime(day.year, day.month, day.day, hour), length_min=60, price=price)
 
 
 class FakeService:
-    def __init__(self, slots: list[Slot] = (), error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        slots: list[Slot] = (),
+        error: BaseException | None = None,
+        first_slot: Slot | None = None,
+        now: datetime = NOW,
+    ) -> None:
         self.slots = list(slots)
         self.error = error
+        self.first_slot = first_slot  # что найдёт check_month
+        self.current = now
         self.days: list[date] = []
+        self.months: list[date] = []
 
     def now(self) -> datetime:
-        return NOW
+        return self.current
+
+    def check_month(self, month: date) -> MonthCheck:
+        self.months.append(month)
+        if self.error:
+            raise self.error
+        return MonthCheck(month=month, first_slot=self.first_slot)
 
     def slots_on(self, day: date) -> list[Slot]:
         self.days.append(day)
@@ -40,12 +73,86 @@ class FakeService:
         return self.slots
 
 
-def send(handler, chat_id: int, args: list[str] = (), error: Exception | None = None) -> list[str]:
+class SlowService(FakeService):
+    """Проверки дня и месяца идут по 50 мс, как запросы к API; `max_active` — сколько их шло одновременно."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.lock = threading.Lock()
+        self.active = 0
+        self.max_active = 0
+
+    def check_month(self, month: date) -> MonthCheck:
+        self._call_api()
+        return super().check_month(month)
+
+    def slots_on(self, day: date) -> list[Slot]:
+        self._call_api()
+        return super().slots_on(day)
+
+    def _call_api(self) -> None:
+        with self.lock:
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        time.sleep(0.05)
+        with self.lock:
+            self.active -= 1
+
+
+@pytest.fixture
+def storage(tmp_path):
+    storage = Storage(tmp_path / 'state.sqlite3')
+    yield storage
+    storage.close()
+
+
+@pytest.fixture
+def make_bot(storage):
+    def make_bot(service: FakeService | None = None) -> CourtsBot:
+        return CourtsBot(service or FakeService(), storage, OWNER)
+
+    return make_bot
+
+
+class Chat:
+    """Ответы бота в порядке отправки — и ответом на сообщение, и через `bot.send_message`.
+
+    `failures` — сколько первых `send_message` упадут, как при обрыве связи с Telegram.
+    """
+
+    def __init__(self, chat_id: int, failures: int = 0) -> None:
+        self.chat_id = chat_id
+        self.failures = failures
+        self.texts: list[str] = []
+        self.message = SimpleNamespace(reply_text=AsyncMock(side_effect=self._reply))
+        self.bot = SimpleNamespace(send_message=AsyncMock(side_effect=self._send))
+
+    async def _reply(self, text: str) -> None:
+        self.texts.append(text)
+
+    async def _send(self, chat_id: int, text: str) -> None:
+        assert chat_id == self.chat_id
+        if self.failures:
+            self.failures -= 1
+            raise TimedOut()
+        self.texts.append(text)
+
+
+def send(
+    handler, chat_id: int, args: list[str] = (), error: BaseException | None = None, failures: int = 0
+) -> list[str]:
     """Вызывает обработчик бота как Telegram и возвращает тексты ответов."""
-    message = SimpleNamespace(reply_text=AsyncMock())
-    update = SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id), effective_message=message)
-    asyncio.run(handler(update, SimpleNamespace(args=list(args), error=error)))
-    return [call.args[0] for call in message.reply_text.await_args_list]
+    chat = Chat(chat_id, failures)
+    update = SimpleNamespace(effective_chat=SimpleNamespace(id=chat_id), effective_message=chat.message)
+    asyncio.run(handler(update, SimpleNamespace(args=list(args), error=error, bot=chat.bot)))
+    return chat.texts
+
+
+def run_job(job, failures: int = 0) -> list[str]:
+    """Выполняет задачу JobQueue бота и возвращает тексты владельцу."""
+    chat = Chat(OWNER, failures)
+    asyncio.run(job(SimpleNamespace(bot=chat.bot)))
+    return chat.texts
 
 
 @pytest.mark.parametrize('arg', ['2026-12-12', '2026-12-12.', '«2026-12-12»', '"2026-12-12",'])
@@ -91,88 +198,307 @@ def test_split_message_keeps_lines_and_limit():
     assert '\n'.join(chunks) == text
 
 
-def test_courts_replies_with_free_slots():
+def test_courts_replies_with_free_slots(make_bot, storage, caplog):
+    caplog.set_level(logging.INFO, logger='tennis_booking')
     service = FakeService(slots=[slot(HARD, 'Корт №1', 7)])
 
-    replies = send(CourtsBot(service, OWNER).courts, OWNER, ['2026-12-12'])
+    replies = send(make_bot(service).courts, OWNER, ['2026-12-12'])
 
     assert service.days == [DAY]
     assert replies == [
         'Проверяю 12.12 (сб), это около минуты…',
         '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД\n07:00  Корт №1 — 3400₽',
     ]
-
-
-def test_courts_explains_bad_date_without_calling_api():
-    service = FakeService()
-
-    replies = send(CourtsBot(service, OWNER).courts, OWNER, ['завтра'])
-
-    assert service.days == []
-    assert replies == ['Не понял дату «завтра». Формат: /courts 2026-12-12']
-
-
-def test_courts_reports_api_error():
-    service = FakeService(error=ApiError('1C: Сервер временно не доступен'))
-
-    replies = send(CourtsBot(service, OWNER).courts, OWNER, ['2026-12-12'])
-
-    assert replies[-1] == 'Не удалось получить расписание: 1C: Сервер временно не доступен\nПопробуй позже.'
-
-
-@pytest.mark.parametrize('command', ['courts', 'help'])
-def test_stranger_is_denied(command):
-    service = FakeService()
-
-    replies = send(getattr(CourtsBot(service, OWNER), command), STRANGER, ['2026-12-12'])
-
-    assert replies == [DENIED]
-    assert service.days == []
-
-
-def test_help_for_owner():
-    [reply] = send(CourtsBot(FakeService(), OWNER).help, OWNER)
-
-    assert '/courts' in reply
-
-
-def test_courts_logs_the_check(caplog):
-    caplog.set_level(logging.INFO, logger='tennis_booking')
-
-    send(CourtsBot(FakeService(slots=[slot(HARD, 'Корт №1', 7)]), OWNER).courts, OWNER, ['2026-12-12'])
-
+    assert storage.pending() == []
     assert [r.getMessage().split(' за ')[0] for r in caplog.records] == [
         '/courts 2026-12-12: проверяю',
         '/courts 2026-12-12: 1 слотов',
     ]
 
 
-def test_courts_logs_api_error_as_warning(caplog):
+def test_courts_explains_bad_date_without_calling_api(make_bot, storage):
+    service = FakeService()
+
+    replies = send(make_bot(service).courts, OWNER, ['завтра'])
+
+    assert service.days == []
+    assert replies == ['Не понял дату «завтра». Формат: /courts 2026-12-12']
+    assert storage.pending() == []
+
+
+def test_courts_reports_api_error(make_bot, storage, caplog):
     service = FakeService(error=ApiError('1C: Сервер временно не доступен'))
 
-    send(CourtsBot(service, OWNER).courts, OWNER, ['2026-12-12'])
+    replies = send(make_bot(service).courts, OWNER, ['2026-12-12'])
 
+    assert replies[-1] == 'Не удалось получить расписание: 1C: Сервер временно не доступен\nПопробуй позже.'
+    assert storage.pending() == []
     [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
     assert 'Сервер временно не доступен' in warning.getMessage()
 
 
-def test_refusal_is_logged_without_telegram_id(caplog):
+@pytest.mark.parametrize('command', ['courts', 'help', 'status'])
+def test_stranger_is_denied(command, make_bot):
+    service = FakeService()
+
+    replies = send(getattr(make_bot(service), command), STRANGER, ['2026-12-12'])
+
+    assert replies == [DENIED]
+    assert service.days == []
+
+
+def test_help_for_owner(make_bot):
+    [reply] = send(make_bot().help, OWNER)
+
+    assert '/courts' in reply
+
+
+def test_refusal_is_logged_without_telegram_id(caplog, make_bot):
     caplog.set_level(logging.INFO, logger='tennis_booking')
 
-    send(CourtsBot(FakeService(), OWNER).courts, STRANGER, ['2026-12-12'])
+    send(make_bot().courts, STRANGER, ['2026-12-12'])
 
     assert 'Отказ чужому чату' in caplog.text
     assert str(STRANGER) not in caplog.text
 
 
-def test_unhandled_error_is_logged_with_traceback_and_reported_to_user(caplog):
-    try:
-        raise RuntimeError('сломалось внутри')
-    except RuntimeError as error:
-        failure = error
+def test_unhandled_error_is_logged_with_traceback_and_reported_to_user(caplog, make_bot):
+    failure = RuntimeError('сломалось внутри')
 
-    replies = send(CourtsBot(FakeService(), OWNER).on_error, OWNER, error=failure)
+    replies = send(make_bot().on_error, OWNER, error=failure)
 
     [record] = caplog.records
     assert record.levelname == 'ERROR' and record.exc_info[1] is failure
     assert replies == [FAILED]
+
+
+def test_check_interrupted_before_the_answer_stays_pending(make_bot, storage):
+    service = FakeService(error=asyncio.CancelledError())  # бота остановили посреди проверки
+
+    with pytest.raises(asyncio.CancelledError):
+        send(make_bot(service).courts, OWNER, ['2026-12-12'])
+
+    [check] = storage.pending()
+    assert (check.chat_id, check.day) == (OWNER, DAY)
+
+
+def test_unexpected_error_in_check_is_answered_and_not_pending(make_bot, storage, caplog):
+    replies = send(make_bot(FakeService(error=RuntimeError('сломалось внутри'))).courts, OWNER, ['2026-12-12'])
+
+    assert replies == ['Проверяю 12.12 (сб), это около минуты…', FAILED]
+    assert storage.pending() == []
+    [record] = caplog.records
+    assert record.levelname == 'ERROR' and str(record.exc_info[1]) == 'сломалось внутри'
+
+
+def test_telegram_timeout_on_intro_is_answered_and_not_pending(make_bot, storage):
+    service = FakeService()
+
+    replies = send(make_bot(service).courts, OWNER, ['2026-12-12'], failures=1)  # 09.12: «Проверяю…» не ушло
+
+    assert service.days == []
+    assert replies == [FAILED]
+    assert storage.pending() == []
+
+
+def test_check_without_any_answer_stays_pending(make_bot, storage):
+    with pytest.raises(TimedOut):  # не ушло даже FAILED — повторим после рестарта
+        send(make_bot().courts, OWNER, ['2026-12-12'], failures=2)
+
+    assert len(storage.pending()) == 1
+
+
+def test_restart_repeats_interrupted_check_and_answers(make_bot, storage):
+    storage.add_pending(OWNER, DAY)
+    service = FakeService(slots=[slot(HARD, 'Корт №1', 7)])
+
+    replies = run_job(make_bot(service).resume_pending)
+
+    assert service.days == [DAY]
+    assert replies == [
+        'Бот перезапускался, повторяю проверку на 12.12 (сб)…',
+        '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД\n07:00  Корт №1 — 3400₽',
+    ]
+    assert storage.pending() == []
+
+
+def test_restart_drops_interrupted_check_for_a_past_day(make_bot, storage):
+    storage.add_pending(OWNER, date(2026, 12, 6))
+    service = FakeService()
+
+    replies = run_job(make_bot(service).resume_pending)
+
+    assert service.days == []
+    assert replies == ['Бот перезапускался, проверка на 06.12 (вс) не завершилась, а дата уже прошла.']
+    assert storage.pending() == []
+
+
+def test_restart_without_pending_checks_sends_nothing(make_bot):
+    assert run_job(make_bot().resume_pending) == []
+
+
+def test_restart_failure_of_one_check_does_not_stop_the_others(make_bot, storage, caplog):
+    past = storage.add_pending(OWNER, date(2026, 12, 6))
+    storage.add_pending(OWNER, DAY)
+
+    replies = run_job(make_bot().resume_pending, failures=1)  # не ушло сообщение о прошедшей дате
+
+    assert replies == [
+        'Бот перезапускался, повторяю проверку на 12.12 (сб)…',
+        '12.12 (сб): свободных кортов нет — всё занято или запись ещё не открыта.',
+    ]
+    assert storage.pending() == [past]  # без ответа — повторим при следующем старте
+    [record] = [r for r in caplog.records if r.levelname == 'ERROR']
+    assert isinstance(record.exc_info[1], TimedOut)
+
+
+def test_api_is_called_by_one_check_at_a_time(make_bot, storage):
+    days = [date(2026, 12, 21), date(2026, 12, 22)]
+    for day in days:
+        storage.add_pending(OWNER, day)
+    service = SlowService(now=WATCH_DAY)
+    bot = make_bot(service)
+
+    async def start() -> None:  # как после рестарта: повтор проверок и проверка месяца одновременно
+        context = SimpleNamespace(bot=Chat(OWNER).bot)
+        await asyncio.gather(bot.resume_pending(context), bot.watch_next_month(context))
+
+    asyncio.run(start())
+
+    assert sorted(service.days) == days
+    assert service.months == [JANUARY]
+    assert service.max_active == 1
+
+
+@pytest.mark.parametrize(
+    ('today', 'month'),
+    [
+        (date(2026, 12, 19), None),
+        (date(2026, 12, 20), JANUARY),
+        (date(2026, 12, 31), JANUARY),
+        (date(2027, 1, 20), date(2027, 2, 1)),
+        (date(2027, 2, 28), date(2027, 3, 1)),
+    ],
+)
+def test_month_to_watch(today, month):
+    assert month_to_watch(today) == month
+
+
+def test_watch_does_not_check_before_the_20th(make_bot):
+    service = FakeService(now=datetime(2026, 12, 19, 23, 0))
+
+    assert run_job(make_bot(service).watch_next_month) == []
+    assert service.months == []
+
+
+def test_watch_sends_nothing_while_month_is_closed(make_bot, storage):
+    service = FakeService(now=WATCH_DAY)
+    bot = make_bot(service)
+
+    assert run_job(bot.watch_next_month) == []
+    assert service.months == [JANUARY]
+    assert storage.notified_at(JANUARY) is None
+    assert send(bot.status, OWNER) == [
+        'Слежу за записью на 01.2027, проверяю раз в час.\nПоследняя проверка 20.12 09:00: свободных слотов нет.'
+    ]
+
+
+def test_watch_notifies_once_when_month_opens(make_bot, storage):
+    service = FakeService(now=WATCH_DAY, first_slot=slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3)))
+    bot = make_bot(service)
+
+    first = run_job(bot.watch_next_month)
+    second = run_job(bot.watch_next_month)
+
+    assert first == [
+        'Открылась запись на 01.2027.\n'
+        'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽\n'
+        'Все слоты на этот день: /courts 2027-01-03'
+    ]
+    assert second == []
+    assert service.months == [JANUARY]  # после уведомления месяц больше не проверяем
+    assert storage.notified_at(JANUARY) == WATCH_DAY
+    assert send(bot.status, OWNER) == ['Запись на 01.2027 открыта, уведомление отправлено 20.12 09:00.']
+
+
+def test_unsent_notification_is_not_reported_as_no_slots(make_bot, storage):
+    bot = make_bot(FakeService(now=WATCH_DAY, first_slot=slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))))
+
+    with pytest.raises(TimedOut):
+        run_job(bot.watch_next_month, failures=1)
+
+    assert storage.notified_at(JANUARY) is None  # повторим через час
+    [reply] = send(bot.status, OWNER)
+    assert 'слотов нет' not in reply
+
+
+def test_watch_api_error_is_not_a_notification(make_bot, storage, caplog):
+    bot = make_bot(FakeService(now=WATCH_DAY, error=ApiError('1C: Сервер временно не доступен')))
+
+    assert run_job(bot.watch_next_month) == []
+    assert storage.notified_at(JANUARY) is None
+    [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
+    assert 'Сервер временно не доступен' in warning.getMessage()
+    [reply] = send(bot.status, OWNER)
+    assert reply.endswith('не удалась: 1C: Сервер временно не доступен')
+
+
+def test_job_error_without_update_is_only_logged(make_bot, caplog):
+    asyncio.run(make_bot().on_error(None, SimpleNamespace(error=RuntimeError('упало в задаче'))))  # у задачи нет update
+
+    [record] = caplog.records
+    assert record.levelname == 'ERROR'
+
+
+def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make_bot):
+    app = make_bot().application('1:test')
+    resume, watch = app.job_queue.jobs()
+
+    async def start() -> datetime:
+        await app.job_queue.start()  # в боте — после getMe и deleteWebhook, через секунды после регистрации
+        first_watch = watch.next_t
+        await app.job_queue.stop()
+        return first_watch
+
+    first_watch = asyncio.run(start())
+
+    assert [resume.name, watch.name] == ['resume_pending', 'watch_next_month']
+    assert resume.job.misfire_grace_time is None and watch.job.misfire_grace_time is None  # опоздание не пропуск
+    assert first_watch <= datetime.now(UTC)
+    assert watch.job.trigger.interval == WATCH_INTERVAL
+
+
+@pytest.mark.parametrize(
+    ('month', 'notified_at', 'last', 'text'),
+    [
+        (None, None, None, 'Следующий месяц начну проверять 20.12.'),
+        (
+            JANUARY,
+            datetime(2026, 12, 21, 14, 5),
+            None,
+            'Запись на 01.2027 открыта, уведомление отправлено 21.12 14:05.',
+        ),
+        (JANUARY, None, None, 'Слежу за записью на 01.2027, проверяю раз в час.\nПроверка идёт, результата ещё нет.'),
+        (
+            JANUARY,
+            None,
+            WatchAttempt(at=datetime(2026, 12, 20, 10, 3), month=JANUARY, error=None),
+            'Слежу за записью на 01.2027, проверяю раз в час.\nПоследняя проверка 20.12 10:03: свободных слотов нет.',
+        ),
+        (
+            JANUARY,
+            None,
+            WatchAttempt(at=datetime(2026, 12, 20, 10, 3), month=JANUARY, error='1C: Сервер временно не доступен'),
+            'Слежу за записью на 01.2027, проверяю раз в час.\n'
+            'Последняя проверка 20.12 10:03 не удалась: 1C: Сервер временно не доступен',
+        ),
+        (  # проверка прошлого месяца к текущему не относится
+            date(2027, 2, 1),
+            None,
+            WatchAttempt(at=datetime(2026, 12, 31, 23, 3), month=JANUARY, error=None),
+            'Слежу за записью на 02.2027, проверяю раз в час.\nПроверка идёт, результата ещё нет.',
+        ),
+    ],
+)
+def test_format_status(month, notified_at, last, text):
+    assert format_status(NOW.date(), month, notified_at, last) == text

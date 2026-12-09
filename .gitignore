@@ -1,4 +1,5 @@
 .env
+*.sqlite3*
 logs/
 __pycache__/
 *.py[cod]

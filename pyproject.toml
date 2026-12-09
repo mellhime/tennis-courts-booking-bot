@@ -5,7 +5,7 @@ description = "Свободные корты ТЦ «Спартак» и увед
 requires-python = ">=3.13"
 dependencies = [
     "python-dotenv>=1.2.4",
-    "python-telegram-bot>=22.8",
+    "python-telegram-bot[job-queue]>=22.8",
 ]
 
 [project.scripts]
