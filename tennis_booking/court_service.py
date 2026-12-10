@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from tennis_booking.api_client import CalendarApi
-from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
+from tennis_booking.models import Court, MonthCheck, Service, Slot
 from tennis_booking.responses import ApiError
 
 MOSCOW = ZoneInfo('Europe/Moscow')
@@ -17,13 +17,9 @@ def moscow_now() -> datetime:
     return datetime.now(MOSCOW).replace(tzinfo=None)
 
 
-def small_group_tariff(club: Club, services: list[Service]) -> Service:
-    """Тариф «до N человек»: по нему показываем слоты и цены во всех клубах."""
-    matching = [service for service in services if ' до ' in f' {service.title.lower()} ']
-    if len(matching) != 1:
-        titles = ', '.join(service.title for service in services)
-        raise ApiError(f'{club.title}: не найден единственный тариф «до N человек» среди: {titles}')
-    return matching[0]
+def cheapest_tariff(services: list[Service]) -> Service:
+    """Тариф клуба с самой низкой базовой ценой: по нему показываем слоты и цены, его название — рядом с клубом."""
+    return min(services, key=lambda service: service.price)
 
 
 class CourtService:
@@ -32,14 +28,17 @@ class CourtService:
         self.now = now
 
     def courts(self) -> list[Court]:
-        """Корты всех клубов по тарифу «до N человек»."""
+        """Корты всех клубов по самому дешёвому тарифу клуба."""
         courts: list[Court] = []
         for club in self.api.clubs():
-            courts += self.api.courts(club, small_group_tariff(club, self.api.services(club)))
+            courts += self.api.courts(club, cheapest_tariff(self.api.services(club)))
         return courts
 
     def slots_on(self, day: date) -> list[Slot]:
-        """Свободные слоты всех кортов на `day`, ещё не начавшиеся."""
+        """Свободные слоты всех кортов на `day`, ещё не начавшиеся.
+
+        ValueError — `day` уже прошёл, с текстом для пользователя.
+        """
         now = self.now()
         if day < now.date():
             raise ValueError(f'{day:%d.%m.%Y} уже прошло')

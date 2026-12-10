@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from tennis_booking.court_service import CourtService, small_group_tariff
+from tennis_booking.court_service import CourtService
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot, Week
 from tennis_booking.responses import ApiError
 
@@ -61,27 +61,13 @@ def describe(slots: list[Slot]) -> list[tuple[str, str, str, int]]:
     return [(f'{s.starts_at:%d.%m %H:%M}', s.court.club.title, s.court.title, s.price) for s in slots]
 
 
-def test_courts_use_small_group_tariff_in_every_club():
+def test_courts_use_cheapest_tariff_in_every_club():  # у харда первым идёт дорогой тариф
     courts = service_for(FakeApi()).courts()
 
     assert {court.club.title: court.service.title for court in courts} == {
         'КРЫТЫЕ КОРТЫ ГРУНТ': 'Крытый корт Грунт до 3 человек',
         'КРЫТЫЕ КОРТЫ ХАРД': 'Крытый корт Хард до 4 человек',
     }
-
-
-@pytest.mark.parametrize(
-    'titles',
-    [
-        ['Крытый корт Хард от 4 человек'],
-        ['Крытый корт Хард до 2 человек', 'Крытый корт Хард до 4 человек'],
-    ],
-)
-def test_small_group_tariff_requires_exactly_one_match(titles):
-    services = [Service(id=str(n), title=title, price=1000) for n, title in enumerate(titles)]
-
-    with pytest.raises(ApiError, match='до N человек'):
-        small_group_tariff(HARD, services)
 
 
 def test_slots_on_returns_slots_of_the_day_sorted():

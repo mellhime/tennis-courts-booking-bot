@@ -35,13 +35,16 @@ def parse_services(response: Json, club: Club) -> list[Service]:
 
 def parse_courts(response: Json, club: Club, service: Service) -> list[Court]:
     rooms = debug_data(response, 'rental_rooms', club_id=club.id, service_id=service.id)
-    return _parse('корт', rooms, lambda raw: Court(club=club, id=raw['id'], title=raw['title'], service=service))
+    courts = _parse('корт', rooms, lambda raw: Court(club=club, id=raw['id'], title=raw['title'], service=service))
+    if not courts:
+        raise ApiError(f'{club.title}: нет кортов по тарифу «{service.title}»')
+    return courts
 
 
 def parse_week(response: Json, court: Court) -> Week:
     """Свободные слоты корта и дни, которые API на самом деле запросил у 1С."""
     times = debug_data(response, 'rental_times', club_id=court.club.id, service_id=court.service.id, room_id=court.id)
-    sent = response['_debug']['rental_times'][0]['data_send']  # уже сверен в debug_data
+    sent = response['_debug']['rental_times'][0]['data_send']
     slots = _parse(
         'слот',
         (raw for raw in times if not raw.get('is_busy')),

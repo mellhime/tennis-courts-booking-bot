@@ -47,7 +47,7 @@ def year_month(value: str) -> date:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description='Свободные корты ТЦ «Спартак», тариф «до N человек»')
+    parser = argparse.ArgumentParser(description='Свободные корты ТЦ «Спартак» по самому дешёвому тарифу клуба')
     parser.add_argument('--json', action='store_true', help='вывести JSON вместо текста')
     commands = parser.add_subparsers(dest='command', required=True)
     day = commands.add_parser('day', help='свободные слоты на дату')

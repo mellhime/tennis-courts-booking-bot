@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import logging
@@ -16,16 +17,19 @@ from tests.samples import HARD, HARD_COURT_1, HARD_FROM_4, load_fixture
 @pytest.fixture
 def api_responses(monkeypatch: pytest.MonkeyPatch):
     """Заменяет HTTP-вызов: отдаёт заданные ответы по очереди и записывает отправленные запросы."""
-    queue: list[dict[str, Any]] = []
+    queue: list[dict[str, Any] | bytes | Exception] = []  # bytes — сырое тело, Exception — сбой HTTP
     sent: list = []
 
     def urlopen(request, timeout):
         sent.append(request)
-        return io.BytesIO(json.dumps(queue.pop(0)).encode())
+        response = queue.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return io.BytesIO(response if isinstance(response, bytes) else json.dumps(response).encode())
 
     monkeypatch.setattr(api_client.urllib.request, 'urlopen', urlopen)
 
-    def respond_with(*responses: dict[str, Any]) -> list:
+    def respond_with(*responses: dict[str, Any] | bytes | Exception) -> list:
         queue.extend(responses)
         return sent
 
@@ -117,3 +121,18 @@ def test_clubs_raises_when_1c_is_still_unavailable_after_retry(api, api_response
     with pytest.raises(ApiError, match='Сервер временно не доступен'):
         api.clubs()
     assert len(sent) == 2
+
+
+@pytest.mark.parametrize(
+    ('response', 'error'),
+    [
+        (b'<html>502 Bad Gateway</html>', 'не JSON'),
+        (b'\xff\xfe', 'не JSON'),
+        (http.client.IncompleteRead(b'{"arClub"', 100), 'оборвался'),
+    ],
+)
+def test_unreadable_response_is_api_error(api, api_responses, response, error):
+    api_responses(response)
+
+    with pytest.raises(ApiError, match=error):
+        api.clubs()

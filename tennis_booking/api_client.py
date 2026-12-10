@@ -3,6 +3,7 @@
 Разбор ответов — в responses.py, устройство API — в docs/api.md.
 """
 
+import http.client
 import json
 import logging
 import time
@@ -86,8 +87,15 @@ class CalendarApi:
         request = urllib.request.Request(
             self.settings.url, data=json.dumps(body).encode(), headers=HEADERS, method='POST'
         )
-        with urllib.request.urlopen(request, timeout=30) as response:
-            data = json.loads(response.read().decode())
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read()
+        except http.client.HTTPException as error:  # оборванный ответ, битый HTTP; это не OSError
+            raise ApiError(f'ответ API оборвался: {error!r}') from error
+        try:
+            data = json.loads(raw.decode())
+        except ValueError as error:  # вместо JSON — например, HTML-страница прокси
+            raise ApiError(f'ответ API — не JSON: {error!r}') from error
         log.debug('getFitCalendar %s: %.1f с', body['params'], time.monotonic() - started)  # без api_key
         time.sleep(self.request_delay)
         return data

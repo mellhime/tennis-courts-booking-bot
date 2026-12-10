@@ -71,6 +71,14 @@ def test_parse_courts_raises_when_api_substitutes_tariff():
         parse_courts(load_fixture('hard_week0.json'), HARD, HARD_UP_TO_4)
 
 
+def test_parse_courts_raises_when_club_has_no_courts():
+    response = load_fixture('hard_week0.json')
+    response['_debug']['rental_rooms'][0]['data_resp'] = {'result': True, 'data': []}
+
+    with pytest.raises(ApiError, match='нет кортов'):
+        parse_courts(response, HARD, HARD_FROM_4)
+
+
 def test_debug_data_raises_when_1c_call_failed():
     response = load_fixture('hard_week1_free_slots.json')
     response['_debug']['rental_times'][0]['data_resp'] = {'result': False}

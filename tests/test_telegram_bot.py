@@ -7,23 +7,18 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from telegram import Chat as TelegramChat
+from telegram import Message, MessageEntity, Update
 from telegram.error import TimedOut
 
+from tennis_booking.bot_messages import DENIED, FAILED
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
 from tennis_booking.responses import ApiError
 from tennis_booking.storage import Storage
 from tennis_booking.telegram_bot import (
-    DENIED,
-    FAILED,
-    TELEGRAM_LIMIT,
     WATCH_INTERVAL,
     CourtsBot,
-    WatchAttempt,
-    format_day,
-    format_status,
     month_to_watch,
-    parse_day,
-    split_message,
 )
 
 OWNER = 111
@@ -148,54 +143,11 @@ def send(
     return chat.texts
 
 
-def run_job(job, failures: int = 0) -> list[str]:
-    """Выполняет задачу JobQueue бота и возвращает тексты владельцу."""
+def run_job(job, failures: int = 0, data: object = None) -> list[str]:
+    """Выполняет задачу JobQueue бота (`data` — её `job.data`) и возвращает тексты владельцу."""
     chat = Chat(OWNER, failures)
-    asyncio.run(job(SimpleNamespace(bot=chat.bot)))
+    asyncio.run(job(SimpleNamespace(bot=chat.bot, job=SimpleNamespace(data=data))))
     return chat.texts
-
-
-@pytest.mark.parametrize('arg', ['2026-12-12', '2026-12-12.', '«2026-12-12»', '"2026-12-12",'])
-def test_parse_day(arg):
-    assert parse_day([arg], today=NOW.date()) == DAY
-
-
-@pytest.mark.parametrize(
-    ('args', 'error'),
-    [([], 'Укажи дату'), (['12.12'], 'Не понял дату «12.12»'), (['2026-12-06'], '06.12.2026 уже прошло')],
-)
-def test_parse_day_rejects_bad_input(args, error):
-    with pytest.raises(ValueError, match=error):
-        parse_day(args, today=NOW.date())
-
-
-def test_format_day_groups_slots_by_club():
-    slots = [slot(CLAY, 'Корт №2', 7, 3600), slot(HARD, 'Корт №1', 7), slot(CLAY, 'Корт №1', 22, 2900)]
-
-    assert format_day(DAY, slots) == (
-        '12.12 (сб), свободных слотов: 3\n'
-        '\n'
-        'КРЫТЫЕ КОРТЫ ГРУНТ\n'
-        '07:00  Корт №2 — 3600₽\n'
-        '22:00  Корт №1 — 2900₽\n'
-        '\n'
-        'КРЫТЫЕ КОРТЫ ХАРД\n'
-        '07:00  Корт №1 — 3400₽'
-    )
-
-
-def test_format_day_without_slots_does_not_claim_the_reason():
-    assert format_day(DAY, []) == '12.12 (сб): свободных кортов нет — всё занято или запись ещё не открыта.'
-
-
-def test_split_message_keeps_lines_and_limit():
-    text = '\n'.join(f'{n:03} — строка с кириллицей' for n in range(500))
-
-    chunks = split_message(text)
-
-    assert len(chunks) > 1
-    assert all(len(chunk.encode('utf-16-le')) <= 2 * TELEGRAM_LIMIT for chunk in chunks)
-    assert '\n'.join(chunks) == text
 
 
 def test_courts_replies_with_free_slots(make_bot, storage, caplog):
@@ -207,7 +159,7 @@ def test_courts_replies_with_free_slots(make_bot, storage, caplog):
     assert service.days == [DAY]
     assert replies == [
         'Проверяю 12.12 (сб), это около минуты…',
-        '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД\n07:00  Корт №1 — 3400₽',
+        '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД · до N человек\n07:00  Корт №1 — 3400₽',
     ]
     assert storage.pending() == []
     assert [r.getMessage().split(' за ')[0] for r in caplog.records] == [
@@ -235,6 +187,16 @@ def test_courts_reports_api_error(make_bot, storage, caplog):
     assert storage.pending() == []
     [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
     assert 'Сервер временно не доступен' in warning.getMessage()
+
+
+def test_courts_explains_day_that_passed_while_waiting_for_api(make_bot, storage, caplog):
+    service = FakeService(error=ValueError('12.12.2026 уже прошло'))  # /courts в 23:57, очередь к API — до полуночи
+
+    replies = send(make_bot(service).courts, OWNER, ['2026-12-12'])
+
+    assert replies[-1] == '12.12.2026 уже прошло'
+    assert storage.pending() == []
+    assert not [r for r in caplog.records if r.levelname == 'ERROR']
 
 
 @pytest.mark.parametrize('command', ['courts', 'help', 'status'])
@@ -301,23 +263,28 @@ def test_telegram_timeout_on_intro_is_answered_and_not_pending(make_bot, storage
     assert storage.pending() == []
 
 
-def test_check_without_any_answer_stays_pending(make_bot, storage):
-    with pytest.raises(TimedOut):  # не ушло даже FAILED — повторим после рестарта
-        send(make_bot().courts, OWNER, ['2026-12-12'], failures=2)
+def test_check_without_any_answer_stays_pending(make_bot, storage, caplog):
+    # не ушло даже FAILED — повторим после рестарта; в on_error не пробрасываем, иначе он отправил бы FAILED ещё раз
+    replies = send(make_bot().courts, OWNER, ['2026-12-12'], failures=2)
 
+    assert replies == []
     assert len(storage.pending()) == 1
+    assert [r.getMessage() for r in caplog.records if r.levelname == 'ERROR'] == [
+        '/courts 2026-12-12: необработанная ошибка',
+        '/courts 2026-12-12: не ушёл даже ответ об ошибке, повторю после старта',
+    ]
 
 
 def test_restart_repeats_interrupted_check_and_answers(make_bot, storage):
     storage.add_pending(OWNER, DAY)
     service = FakeService(slots=[slot(HARD, 'Корт №1', 7)])
 
-    replies = run_job(make_bot(service).resume_pending)
+    replies = run_job(make_bot(service).resume_pending, data=storage.pending())
 
     assert service.days == [DAY]
     assert replies == [
         'Бот перезапускался, повторяю проверку на 12.12 (сб)…',
-        '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД\n07:00  Корт №1 — 3400₽',
+        '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД · до N человек\n07:00  Корт №1 — 3400₽',
     ]
     assert storage.pending() == []
 
@@ -326,7 +293,7 @@ def test_restart_drops_interrupted_check_for_a_past_day(make_bot, storage):
     storage.add_pending(OWNER, date(2026, 12, 6))
     service = FakeService()
 
-    replies = run_job(make_bot(service).resume_pending)
+    replies = run_job(make_bot(service).resume_pending, data=storage.pending())
 
     assert service.days == []
     assert replies == ['Бот перезапускался, проверка на 06.12 (вс) не завершилась, а дата уже прошла.']
@@ -334,14 +301,16 @@ def test_restart_drops_interrupted_check_for_a_past_day(make_bot, storage):
 
 
 def test_restart_without_pending_checks_sends_nothing(make_bot):
-    assert run_job(make_bot().resume_pending) == []
+    assert run_job(make_bot().resume_pending, data=[]) == []
 
 
 def test_restart_failure_of_one_check_does_not_stop_the_others(make_bot, storage, caplog):
     past = storage.add_pending(OWNER, date(2026, 12, 6))
     storage.add_pending(OWNER, DAY)
 
-    replies = run_job(make_bot().resume_pending, failures=1)  # не ушло сообщение о прошедшей дате
+    replies = run_job(
+        make_bot().resume_pending, failures=1, data=storage.pending()
+    )  # не ушло сообщение о прошедшей дате
 
     assert replies == [
         'Бот перезапускался, повторяю проверку на 12.12 (сб)…',
@@ -360,7 +329,7 @@ def test_api_is_called_by_one_check_at_a_time(make_bot, storage):
     bot = make_bot(service)
 
     async def start() -> None:  # как после рестарта: повтор проверок и проверка месяца одновременно
-        context = SimpleNamespace(bot=Chat(OWNER).bot)
+        context = SimpleNamespace(bot=Chat(OWNER).bot, job=SimpleNamespace(data=storage.pending()))
         await asyncio.gather(bot.resume_pending(context), bot.watch_next_month(context))
 
     asyncio.run(start())
@@ -412,7 +381,7 @@ def test_watch_notifies_once_when_month_opens(make_bot, storage):
 
     assert first == [
         'Открылась запись на 01.2027.\n'
-        'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽\n'
+        'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽ (до N человек)\n'
         'Все слоты на этот день: /courts 2027-01-03'
     ]
     assert second == []
@@ -422,14 +391,29 @@ def test_watch_notifies_once_when_month_opens(make_bot, storage):
 
 
 def test_unsent_notification_is_not_reported_as_no_slots(make_bot, storage):
-    bot = make_bot(FakeService(now=WATCH_DAY, first_slot=slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))))
+    service = FakeService(now=WATCH_DAY)
+    bot = make_bot(service)
+    run_job(bot.watch_next_month)  # в 09:00 слотов нет
+    service.current = datetime(2026, 12, 20, 10, 0)
+    service.first_slot = slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))
 
     with pytest.raises(TimedOut):
         run_job(bot.watch_next_month, failures=1)
 
     assert storage.notified_at(JANUARY) is None  # повторим через час
     [reply] = send(bot.status, OWNER)
-    assert 'слотов нет' not in reply
+    assert reply.endswith('Последняя проверка 20.12 10:00 не удалась: Timed out')
+
+
+def test_unexpected_watch_error_is_reported_by_status(make_bot, storage):
+    bot = make_bot(FakeService(now=WATCH_DAY, error=ValueError('Expecting value: line 1 column 1 (char 0)')))
+
+    with pytest.raises(ValueError):  # в лог с трейсбеком — через on_error
+        run_job(bot.watch_next_month)
+
+    assert storage.notified_at(JANUARY) is None
+    [reply] = send(bot.status, OWNER)
+    assert reply.endswith('Последняя проверка 20.12 09:00 не удалась: Expecting value: line 1 column 1 (char 0)')
 
 
 def test_watch_api_error_is_not_a_notification(make_bot, storage, caplog):
@@ -468,37 +452,29 @@ def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make
     assert watch.job.trigger.interval == WATCH_INTERVAL
 
 
-@pytest.mark.parametrize(
-    ('month', 'notified_at', 'last', 'text'),
-    [
-        (None, None, None, 'Следующий месяц начну проверять 20.12.'),
-        (
-            JANUARY,
-            datetime(2026, 12, 21, 14, 5),
-            None,
-            'Запись на 01.2027 открыта, уведомление отправлено 21.12 14:05.',
-        ),
-        (JANUARY, None, None, 'Слежу за записью на 01.2027, проверяю раз в час.\nПроверка идёт, результата ещё нет.'),
-        (
-            JANUARY,
-            None,
-            WatchAttempt(at=datetime(2026, 12, 20, 10, 3), month=JANUARY, error=None),
-            'Слежу за записью на 01.2027, проверяю раз в час.\nПоследняя проверка 20.12 10:03: свободных слотов нет.',
-        ),
-        (
-            JANUARY,
-            None,
-            WatchAttempt(at=datetime(2026, 12, 20, 10, 3), month=JANUARY, error='1C: Сервер временно не доступен'),
-            'Слежу за записью на 01.2027, проверяю раз в час.\n'
-            'Последняя проверка 20.12 10:03 не удалась: 1C: Сервер временно не доступен',
-        ),
-        (  # проверка прошлого месяца к текущему не относится
-            date(2027, 2, 1),
-            None,
-            WatchAttempt(at=datetime(2026, 12, 31, 23, 3), month=JANUARY, error=None),
-            'Слежу за записью на 02.2027, проверяю раз в час.\nПроверка идёт, результата ещё нет.',
-        ),
-    ],
-)
-def test_format_status(month, notified_at, last, text):
-    assert format_status(NOW.date(), month, notified_at, last) == text
+def test_restart_repeats_only_checks_interrupted_before_the_start(make_bot, storage):
+    interrupted = storage.add_pending(OWNER, DAY)
+    app = make_bot().application('1:test')
+    storage.add_pending(OWNER, date(2026, 12, 13))  # /courts из очереди Telegram: на него ответит свой обработчик
+
+    resume, _ = app.job_queue.jobs()
+
+    assert resume.data == [interrupted]
+
+
+def telegram_update(text: str, edited: bool) -> Update:
+    entities = [MessageEntity(MessageEntity.BOT_COMMAND, 0, len(text.split()[0]))] if text.startswith('/') else None
+    message = Message(1, NOW, TelegramChat(OWNER, TelegramChat.PRIVATE), text=text, entities=entities)
+    return Update(1, edited_message=message) if edited else Update(1, message=message)
+
+
+@pytest.mark.parametrize('text', ['/courts 2026-12-12', '/status', '/help', 'привет'])
+def test_edited_message_is_ignored(make_bot, text):
+    app = make_bot().application('1:test')
+
+    def handled(update: Update) -> bool:
+        update.effective_message.set_bot(SimpleNamespace(username='courts_bot'))  # без getMe
+        return any(handler.check_update(update) for handler in app.handlers[0])
+
+    assert handled(telegram_update(text, edited=False))
+    assert not handled(telegram_update(text, edited=True))
