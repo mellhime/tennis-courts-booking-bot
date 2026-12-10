@@ -7,18 +7,20 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from telegram import Bot, Message, MessageEntity, Update
 from telegram import Chat as TelegramChat
-from telegram import Message, MessageEntity, Update
-from telegram.error import TimedOut
+from telegram.error import NetworkError, TimedOut
 
 from tennis_booking.bot_messages import DENIED, FAILED
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
 from tennis_booking.responses import ApiError
 from tennis_booking.storage import Storage
 from tennis_booking.telegram_bot import (
+    CONNECT_RETRIES,
     WATCH_INTERVAL,
     CourtsBot,
     month_to_watch,
+    telegram_request,
 )
 
 OWNER = 111
@@ -402,7 +404,8 @@ def test_unsent_notification_is_not_reported_as_no_slots(make_bot, storage):
 
     assert storage.notified_at(JANUARY) is None  # повторим через час
     [reply] = send(bot.status, OWNER)
-    assert reply.endswith('Последняя проверка 20.12 10:00 не удалась: Timed out')
+    assert 'Проверка 20.12 10:00 нашла свободный слот 03.01 (вс) 10:00 — запись открыта' in reply
+    assert 'уведомление не ушло: Timed out' in reply
 
 
 def test_unexpected_watch_error_is_reported_by_status(make_bot, storage):
@@ -478,3 +481,29 @@ def test_edited_message_is_ignored(make_bot, text):
 
     assert handled(telegram_update(text, edited=False))
     assert not handled(telegram_update(text, edited=True))
+
+
+def test_telegram_request_retries_broken_tls_handshake(monkeypatch):
+    # как 10.12 на VPS: TCP-соединение есть, TLS-рукопожатие обрывается
+    monkeypatch.setattr('httpcore._async.connection.RETRIES_BACKOFF_FACTOR', 0)  # без пауз 0,5 и 1 с между попытками
+    connections = 0
+
+    async def drop(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        writer.close()
+
+    async def get_me() -> None:
+        server = await asyncio.start_server(drop, '127.0.0.1', 0)
+        port = server.sockets[0].getsockname()[1]
+        request = telegram_request(pool_size=1)
+        await request.initialize()
+        try:
+            await Bot('1:test', base_url=f'https://127.0.0.1:{port}/bot', request=request).get_me()
+        finally:
+            await request.shutdown()
+            server.close()
+
+    with pytest.raises(NetworkError, match='ConnectError'):
+        asyncio.run(get_me())
+    assert connections == 1 + CONNECT_RETRIES

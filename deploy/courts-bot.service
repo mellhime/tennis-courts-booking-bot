@@ -1,0 +1,25 @@
+# Бот на VPS. Устанавливать копией в /etc/systemd/system, не ссылкой: файл в checkout может править пользователь бота.
+[Unit]
+Description=Telegram-бот свободных кортов ТЦ «Спартак»
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=courts-bot
+Group=courts-bot
+WorkingDirectory=/opt/courts-bot
+ExecStart=/opt/courts-bot/.venv/bin/courts-bot
+Restart=always
+RestartSec=10
+# По SIGTERM бот дожидается идущих проверок (до ~6 мин). Не ждём: прерванный /courts останется в pending_checks
+# и повторится после старта, проверка месяца — тоже сразу после старта.
+TimeoutStopSec=30
+# База — только для пользователя бота: в pending_checks бывают Telegram ID
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/courts-bot
+
+[Install]
+WantedBy=multi-user.target

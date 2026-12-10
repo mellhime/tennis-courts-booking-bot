@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
@@ -91,6 +92,20 @@ def test_split_message_keeps_lines_and_limit():
             WatchAttempt(at=datetime(2026, 12, 20, 10, 3), month=JANUARY, error='1C: Сервер временно не доступен'),
             'Слежу за записью на 01.2027, проверяю раз в час.\n'
             'Последняя проверка 20.12 10:03 не удалась: 1C: Сервер временно не доступен',
+        ),
+        (
+            JANUARY,
+            None,
+            WatchAttempt(
+                at=datetime(2026, 12, 20, 10, 3),
+                month=JANUARY,
+                error='Timed out',
+                first_slot=replace(slot(HARD, 'Корт №1', 10), starts_at=datetime(2027, 1, 3, 10)),
+            ),
+            'Слежу за записью на 01.2027, проверяю раз в час.\n'
+            'Проверка 20.12 10:03 нашла свободный слот 03.01 (вс) 10:00 — запись открыта, но уведомление не ушло: '
+            'Timed out. Повторю через час.\n'
+            'Все слоты на этот день: /courts 2027-01-03',
         ),
         (  # проверка прошлого месяца к текущему не относится
             date(2027, 2, 1),

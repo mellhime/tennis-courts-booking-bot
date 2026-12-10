@@ -204,6 +204,7 @@ name = "tennis-booking"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "python-dotenv" },
     { name = "python-telegram-bot", extra = ["job-queue"] },
 ]
@@ -216,6 +217,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "python-telegram-bot", extras = ["job-queue"], specifier = ">=22.8" },
 ]

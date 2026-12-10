@@ -6,8 +6,10 @@ import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
+import httpx
 from telegram import Bot, Update
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.request import HTTPXRequest
 
 from tennis_booking.bot_messages import (
     DENIED,
@@ -27,8 +29,19 @@ from tennis_booking.storage import PendingCheck, Storage
 
 WATCH_FROM_DAY = 20  # запись на следующий месяц открывается в 20-х числах; раньше не проверяем
 WATCH_INTERVAL = timedelta(hours=1)  # проверка закрытого месяца — 80 запросов, 3–5 минут
+CONNECT_RETRIES = 3  # повторы подключения к Telegram; паузы httpcore — 0, 0,5 и 1 с
 
 log = logging.getLogger(__name__)
+
+
+def telegram_request(pool_size: int) -> HTTPXRequest:
+    """Запрос к Bot API, который повторяет неудачное подключение: TLS-рукопожатие с Telegram иногда обрывается.
+
+    Повторяется только установка соединения — запрос ещё не отправлен, дублей сообщений нет. Свой transport отменяет
+    limits, которые PTB передаёт httpx-клиенту, поэтому пул задан в нём; HTTP/1.1, как у PTB, — по умолчанию.
+    """
+    transport = httpx.AsyncHTTPTransport(retries=CONNECT_RETRIES, limits=httpx.Limits(max_connections=pool_size))
+    return HTTPXRequest(connection_pool_size=pool_size, httpx_kwargs={'transport': transport})
 
 
 class CourtsBot:
@@ -40,7 +53,13 @@ class CourtsBot:
         self.api_lock = asyncio.Lock()  # см. _call_api
 
     def application(self, token: str) -> Application:
-        app = Application.builder().token(token).build()
+        app = (
+            Application.builder()
+            .token(token)
+            .request(telegram_request(pool_size=256))  # размеры пулов — как у PTB по умолчанию
+            .get_updates_request(telegram_request(pool_size=1))
+            .build()
+        )
         # block=False: проверка идёт минуту, и без него бот всё это время не отвечает на другие сообщения
         # Только новые сообщения: правка старого сообщения не должна повторять команду
         new = filters.UpdateType.MESSAGE
@@ -120,6 +139,7 @@ class CourtsBot:
         label = f'{month:%Y-%m}'
         log.info('Проверка %s: начинаю', label)
         started = time.monotonic()
+        result = None
         try:
             result = await self._call_api(self.service.check_month, month)
             elapsed = time.monotonic() - started
@@ -134,7 +154,12 @@ class CourtsBot:
             log.warning('Проверка %s: ошибка за %.0f с: %s', label, time.monotonic() - started, error)
             self.last_watch = WatchAttempt(at=self.service.now(), month=month, error=str(error))
         except Exception as error:  # и не ушедшее уведомление: /status не должен показывать прошлую проверку
-            self.last_watch = WatchAttempt(at=self.service.now(), month=month, error=str(error) or type(error).__name__)
+            self.last_watch = WatchAttempt(
+                at=self.service.now(),
+                month=month,
+                error=str(error) or type(error).__name__,
+                first_slot=result.first_slot if result else None,
+            )
             raise
 
     async def _check_day(self, bot: Bot, check: PendingCheck, intro: str) -> None:

@@ -27,6 +27,7 @@ class WatchAttempt:
     at: datetime
     month: date
     error: str | None  # None — проверка прошла, слотов нет (открытый месяц виден по уведомлению в Storage)
+    first_slot: Slot | None = None  # слот нашёлся, но уведомление не ушло (`error`) — повтор через час
 
 
 def parse_day(args: list[str], today: date) -> date:
@@ -100,6 +101,13 @@ def format_status(month: date | None, notified_at: datetime | None, last: WatchA
     lines = [f'Слежу за записью на {month:%m.%Y}, проверяю раз в час.']
     if last is None or last.month != month:
         lines.append('Проверка идёт, результата ещё нет.')
+    elif last.first_slot:
+        slot = last.first_slot
+        lines.append(
+            f'Проверка {last.at:%d.%m %H:%M} нашла свободный слот {day_title(slot.starts_at.date())} '
+            f'{slot.starts_at:%H:%M} — запись открыта, но уведомление не ушло: {last.error}. Повторю через час.\n'
+            f'Все слоты на этот день: /courts {slot.starts_at:%Y-%m-%d}'
+        )
     elif last.error:
         lines.append(f'Последняя проверка {last.at:%d.%m %H:%M} не удалась: {last.error}')
     else:
