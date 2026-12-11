@@ -27,8 +27,7 @@ from tennis_booking.court_service import CourtService
 from tennis_booking.responses import ApiError
 from tennis_booking.storage import PendingCheck, Storage
 
-WATCH_FROM_DAY = 20  # запись на следующий месяц открывается в 20-х числах; раньше не проверяем
-WATCH_INTERVAL = timedelta(hours=1)  # проверка закрытого месяца — 80 запросов, 3–5 минут
+WATCH_INTERVAL = timedelta(hours=1)  # проверка закрытого месяца — 80 запросов, около минуты
 CONNECT_RETRIES = 3  # повторы подключения к Telegram; паузы httpcore — 0, 0,5 и 1 с
 
 log = logging.getLogger(__name__)
@@ -60,7 +59,7 @@ class CourtsBot:
             .get_updates_request(telegram_request(pool_size=1))
             .build()
         )
-        # block=False: проверка идёт минуту, и без него бот всё это время не отвечает на другие сообщения
+        # block=False: проверка идёт десятки секунд, и без него бот всё это время не отвечает на другие сообщения
         # Только новые сообщения: правка старого сообщения не должна повторять команду
         new = filters.UpdateType.MESSAGE
         app.add_handler(CommandHandler('courts', self.courts, filters=new, block=False))
@@ -89,10 +88,8 @@ class CourtsBot:
         if await self._deny_stranger(update):
             return
         log.info('/status')
-        today = self.service.now().date()
-        month = month_to_watch(today)
-        notified_at = self.storage.notified_at(month) if month else None
-        text = format_status(month, notified_at, self.last_watch, watch_from=today.replace(day=WATCH_FROM_DAY))
+        month = month_to_watch(self.service.now().date())
+        text = format_status(month, self.storage.notified_at(month), self.last_watch)
         await update.effective_message.reply_text(text)
 
     async def courts(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -107,7 +104,7 @@ class CourtsBot:
             return
 
         check = self.storage.add_pending(update.effective_chat.id, day)
-        await self._check_day(context.bot, check, f'Проверяю {day_title(day)}, это около минуты…')
+        await self._check_day(context.bot, check, f'Проверяю {day_title(day)}, это до полуминуты…')
 
     async def resume_pending(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """При старте: проверки, прерванные остановкой бота, запускаются заново, чтобы ответ не потерялся молча.
@@ -134,7 +131,7 @@ class CourtsBot:
     async def watch_next_month(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Ищет слот в следующем месяце и один раз сообщает владельцу, что запись открылась."""
         month = month_to_watch(self.service.now().date())
-        if month is None or self.storage.notified_at(month):
+        if self.storage.notified_at(month):
             return
         label = f'{month:%Y-%m}'
         log.info('Проверка %s: начинаю', label)
@@ -218,8 +215,6 @@ class CourtsBot:
         return True
 
 
-def month_to_watch(today: date) -> date | None:
-    """Первое число следующего месяца, если его пора проверять; None — до 20-го."""
-    if today.day < WATCH_FROM_DAY:
-        return None
+def month_to_watch(today: date) -> date:
+    """Первое число следующего месяца. Следим с 1-го числа: январь 2027 открыли 11.12, а не в 20-х, как ждали."""
     return (today.replace(day=28) + timedelta(days=4)).replace(day=1)

@@ -72,7 +72,6 @@ def test_split_message_keeps_lines_and_limit():
 @pytest.mark.parametrize(
     ('month', 'notified_at', 'last', 'text'),
     [
-        (None, None, None, 'Следующий месяц начну проверять 20.12.'),
         (
             JANUARY,
             datetime(2026, 12, 21, 14, 5),
@@ -116,4 +115,4 @@ def test_split_message_keeps_lines_and_limit():
     ],
 )
 def test_format_status(month, notified_at, last, text):
-    assert format_status(month, notified_at, last, watch_from=date(2026, 12, 20)) == text
+    assert format_status(month, notified_at, last) == text

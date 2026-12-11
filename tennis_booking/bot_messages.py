@@ -9,9 +9,9 @@ from tennis_booking.models import MonthCheck, Slot
 TELEGRAM_LIMIT = 4096  # лимит sendMessage; длину считаем в UTF-16 — это не меньше числа символов
 WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
 HELP = (
-    'Свободные корты ТЦ «Спартак» по самому дешёвому тарифу клуба. С 20-го числа раз в час проверяю следующий месяц '
+    'Свободные корты ТЦ «Спартак» по самому дешёвому тарифу клуба. Раз в час проверяю следующий месяц '
     'и пишу, когда открылась запись.\n\n'
-    '/courts ГГГГ-ММ-ДД — свободные корты на дату, например /courts 2026-12-12. Ответ — примерно через минуту.\n'
+    '/courts ГГГГ-ММ-ДД — свободные корты на дату, например /courts 2026-12-12. Ответ — обычно до полуминуты.\n'
     '/status — слежу ли за записью на следующий месяц и чем кончилась последняя проверка.\n'
     '/help — эта справка.'
 )
@@ -89,13 +89,8 @@ def split_message(text: str) -> list[str]:
     return chunks
 
 
-def format_status(month: date | None, notified_at: datetime | None, last: WatchAttempt | None, watch_from: date) -> str:
-    """Ответ /status: `month` — что проверяется, `last` — последняя проверка этого процесса.
-
-    `watch_from` — день, с которого начнётся слежение, когда `month` None (ещё рано).
-    """
-    if month is None:
-        return f'Следующий месяц начну проверять {watch_from:%d.%m}.'
+def format_status(month: date, notified_at: datetime | None, last: WatchAttempt | None) -> str:
+    """Ответ /status: `month` — что проверяется, `last` — последняя проверка этого процесса."""
     if notified_at:
         return f'Запись на {month:%m.%Y} открыта, уведомление отправлено {notified_at:%d.%m %H:%M}.'
     lines = [f'Слежу за записью на {month:%m.%Y}, проверяю раз в час.']

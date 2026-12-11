@@ -160,7 +160,7 @@ def test_courts_replies_with_free_slots(make_bot, storage, caplog):
 
     assert service.days == [DAY]
     assert replies == [
-        'Проверяю 12.12 (сб), это около минуты…',
+        'Проверяю 12.12 (сб), это до полуминуты…',
         '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД · до N человек\n07:00  Корт №1 — 3400₽',
     ]
     assert storage.pending() == []
@@ -249,7 +249,7 @@ def test_check_interrupted_before_the_answer_stays_pending(make_bot, storage):
 def test_unexpected_error_in_check_is_answered_and_not_pending(make_bot, storage, caplog):
     replies = send(make_bot(FakeService(error=RuntimeError('сломалось внутри'))).courts, OWNER, ['2026-12-12'])
 
-    assert replies == ['Проверяю 12.12 (сб), это около минуты…', FAILED]
+    assert replies == ['Проверяю 12.12 (сб), это до полуминуты…', FAILED]
     assert storage.pending() == []
     [record] = caplog.records
     assert record.levelname == 'ERROR' and str(record.exc_info[1]) == 'сломалось внутри'
@@ -344,10 +344,9 @@ def test_api_is_called_by_one_check_at_a_time(make_bot, storage):
 @pytest.mark.parametrize(
     ('today', 'month'),
     [
-        (date(2026, 12, 19), None),
-        (date(2026, 12, 20), JANUARY),
+        (date(2026, 12, 1), JANUARY),
         (date(2026, 12, 31), JANUARY),
-        (date(2027, 1, 20), date(2027, 2, 1)),
+        (date(2027, 1, 1), date(2027, 2, 1)),
         (date(2027, 2, 28), date(2027, 3, 1)),
     ],
 )
@@ -355,11 +354,11 @@ def test_month_to_watch(today, month):
     assert month_to_watch(today) == month
 
 
-def test_watch_does_not_check_before_the_20th(make_bot):
-    service = FakeService(now=datetime(2026, 12, 19, 23, 0))
+def test_watch_checks_next_month_from_the_first_day(make_bot):
+    service = FakeService(now=datetime(2026, 12, 1, 0, 5))
 
     assert run_job(make_bot(service).watch_next_month) == []
-    assert service.months == []
+    assert service.months == [JANUARY]
 
 
 def test_watch_sends_nothing_while_month_is_closed(make_bot, storage):

@@ -1,15 +1,19 @@
 """Свободные корты на дату и проверка, открыта ли запись на месяц."""
 
 import calendar
+import re
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from tennis_booking.api_client import CalendarApi
-from tennis_booking.models import Court, MonthCheck, Service, Slot
+from tennis_booking.models import Court, MonthCheck, Service, Slot, Week
 from tennis_booking.responses import ApiError
 
 MOSCOW = ZoneInfo('Europe/Moscow')
+API_WORKERS = 4  # одновременных запросов недель: спайк 11.12 — 15 кортов за 8–10 с вместо 28–42, с 8 не быстрее
+COURTS_TTL = timedelta(days=1)  # клубы, тарифы и корты почти не меняются, а это 5 последовательных запросов
 
 
 def moscow_now() -> datetime:
@@ -26,13 +30,25 @@ class CourtService:
     def __init__(self, api: CalendarApi, now: Callable[[], datetime] = moscow_now) -> None:
         self.api = api
         self.now = now
+        self._courts: tuple[datetime, list[Court]] | None = None  # когда получены и сами корты
 
     def courts(self) -> list[Court]:
-        """Корты всех клубов по самому дешёвому тарифу клуба."""
-        courts: list[Court] = []
-        for club in self.api.clubs():
-            courts += self.api.courts(club, cheapest_tariff(self.api.services(club)))
-        return courts
+        """Корты всех клубов по самому дешёвому тарифу клуба; список запрашивается не чаще раза в COURTS_TTL.
+
+        Без блокировки: бот вызывает сервис по одной проверке за раз (api_lock).
+        """
+        now = self.now()
+        if self._courts is None or now - self._courts[0] >= COURTS_TTL:
+            courts: list[Court] = []
+            for club in self.api.clubs():
+                courts += self.api.courts(club, cheapest_tariff(self.api.services(club)))
+            self._courts = now, courts
+        return self._courts[1]
+
+    def weeks(self, courts: list[Court], week: int) -> list[Week]:
+        """Неделя `week` каждого корта, по API_WORKERS запросов одновременно; порядок — как у `courts`."""
+        with ThreadPoolExecutor(API_WORKERS) as pool:
+            return list(pool.map(lambda court: self.api.free_slots(court, week), courts))
 
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты всех кортов на `day`, ещё не начавшиеся.
@@ -45,8 +61,7 @@ class CourtService:
         week = (day - now.date()).days // 7
 
         slots: list[Slot] = []
-        for court in self.courts():
-            result = self.api.free_slots(court, week)
+        for result in self.weeks(self.courts(), week):
             if not result.first_day <= day <= result.last_day:
                 raise ApiError(
                     f'API вернул неделю {result.first_day:%d.%m}–{result.last_day:%d.%m} вместо недели с {day:%d.%m}'
@@ -67,8 +82,7 @@ class CourtService:
         week = (next_day - now.date()).days // 7
         while next_day <= last_day:
             windows = set()
-            for court in courts:
-                result = self.api.free_slots(court, week)
+            for result in self.weeks(courts, week):  # неделя всех кортов целиком, даже если слот у первого
                 windows.add((result.first_day, result.last_day))
                 for slot in result.slots:
                     if first_day <= slot.starts_at.date() <= last_day and slot.starts_at >= now:
@@ -84,5 +98,13 @@ class CourtService:
         return MonthCheck(month=first_day, first_slot=None)
 
 
-def _slot_order(slot: Slot) -> tuple[datetime, str, str]:
-    return slot.starts_at, slot.court.club.title, slot.court.title
+def _slot_order(slot: Slot) -> tuple[datetime, str, tuple[str | int, ...]]:
+    return slot.starts_at, slot.court.club.title, _natural(slot.court.title)
+
+
+def _natural(text: str) -> tuple[str | int, ...]:
+    """Ключ, в котором числа сравниваются как числа: «Корт №3» раньше «Корт №10».
+
+    split с группой чередует текст и числа, так что на одних местах всегда строки, на других — int.
+    """
+    return tuple(int(part) if part.isdigit() else part for part in re.split(r'(\d+)', text))

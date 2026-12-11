@@ -42,8 +42,19 @@ def month_check_dict(result: MonthCheck) -> dict[str, object]:
     }
 
 
+def iso_day(value: str) -> date:
+    """Тип аргумента: ArgumentTypeError argparse печатает как есть, иначе в ошибке видно имя функции."""
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'нужна дата YYYY-MM-DD, получено {value!r}') from None
+
+
 def year_month(value: str) -> date:
-    return datetime.strptime(value, '%Y-%m').date()
+    try:
+        return datetime.strptime(value, '%Y-%m').date()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'нужен месяц YYYY-MM, получено {value!r}') from None
 
 
 def parse_args() -> argparse.Namespace:
@@ -51,7 +62,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--json', action='store_true', help='вывести JSON вместо текста')
     commands = parser.add_subparsers(dest='command', required=True)
     day = commands.add_parser('day', help='свободные слоты на дату')
-    day.add_argument('day', type=date.fromisoformat, help='дата, YYYY-MM-DD')
+    day.add_argument('day', type=iso_day, help='дата, YYYY-MM-DD')
     month = commands.add_parser('month', help='открыта ли запись на месяц: есть ли в нём хоть один свободный слот')
     month.add_argument('month', type=year_month, help='месяц, YYYY-MM')
     return parser.parse_args()
