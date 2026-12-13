@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from tennis_booking.court_service import API_WORKERS, COURTS_TTL, CourtService
+from tennis_booking.court_service import API_WORKERS, COURTS_TTL, WEEKS_TTL, CourtService
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot, Week
 from tennis_booking.responses import ApiError
 
@@ -78,13 +78,13 @@ def test_courts_are_requested_again_only_after_ttl():
     clock = [NOW]
     service = CourtService(api, now=lambda: clock[0])
 
-    service.slots_on(date(2026, 12, 8))
+    service.courts()
     clock[0] = NOW + COURTS_TTL - timedelta(minutes=1)
-    service.slots_on(date(2026, 12, 8))
+    service.courts()
     assert api.club_requests == 1
 
     clock[0] = NOW + COURTS_TTL
-    service.slots_on(date(2026, 12, 8))
+    service.courts()
     assert api.club_requests == 2
 
 
@@ -111,12 +111,56 @@ def test_weeks_requests_api_workers_courts_at_once():
 
     api = ManyCourtsApi()
     service = service_for(api)
-    courts = service.courts()
 
-    weeks = service.weeks(courts, 0)
+    weeks = service.weeks(0)
 
     assert api.max_active == API_WORKERS
-    assert [week.slots[0].court for week in weeks] == courts  # порядок кортов сохранён
+    assert [week.slots[0].court for week in weeks] == service.courts()  # порядок кортов сохранён
+
+
+def test_week_is_requested_again_only_after_ttl():
+    api = FakeApi()
+    clock = [NOW]
+    service = CourtService(api, now=lambda: clock[0])
+
+    service.slots_on(date(2026, 12, 8))
+    clock[0] = NOW + WEEKS_TTL - timedelta(seconds=1)
+    service.slots_on(date(2026, 12, 10))  # другой день той же недели
+    assert api.requested_weeks == [0, 0, 0]  # по запросу на корт
+
+    clock[0] = NOW + WEEKS_TTL
+    service.slots_on(date(2026, 12, 10))
+    assert api.requested_weeks == [0, 0, 0] * 2
+
+
+def test_week_cache_does_not_outlive_the_day():
+    api = FakeApi()
+    clock = [datetime(2026, 12, 7, 23, 58)]
+    service = CourtService(api, now=lambda: clock[0])
+
+    service.weeks(0)
+    clock[0] = datetime(2026, 12, 8, 0, 1)  # меньше WEEKS_TTL, но неделя 0 — уже с 08.12
+    service.weeks(0)
+
+    assert api.requested_weeks == [0, 0, 0] * 2
+
+
+def test_failed_week_is_not_cached():
+    class FailingOnceApi(FakeApi):
+        def free_slots(self, court: Court, week: int) -> Week:
+            if not self.requested_weeks:
+                self.requested_weeks.append(week)
+                raise ApiError('1C: Сервер временно не доступен')
+            return super().free_slots(court, week)
+
+    api = FailingOnceApi()
+    service = service_for(api)
+
+    with pytest.raises(ApiError):
+        service.weeks(0)
+    service.weeks(0)
+
+    assert len(api.requested_weeks) > 1
 
 
 def test_slots_on_returns_slots_of_the_day_sorted():

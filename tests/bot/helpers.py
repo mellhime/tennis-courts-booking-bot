@@ -1,0 +1,153 @@
+"""Общее для тестов бота: фейковый сервис, чат и вызов обработчиков как из Telegram."""
+
+import asyncio
+import threading
+import time
+from collections.abc import Coroutine
+from datetime import date, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from telegram.error import TimedOut
+
+from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
+
+OWNER = 111
+USER = 222
+NOW = datetime(2026, 12, 7, 13, 0)
+DAY = date(2026, 12, 12)
+WATCH_DAY = datetime(2026, 12, 20, 9, 0)
+JANUARY = date(2027, 1, 1)
+HARD = Club(id='hard', title='КРЫТЫЕ КОРТЫ ХАРД')
+
+
+def slot(club: Club, court_title: str, hour: int, price: int = 3400, day: date = DAY) -> Slot:
+    service = Service(id=f'{club.id}-small', title='до N человек', price=price)
+    court = Court(club=club, id=court_title, title=court_title, service=service)
+    return Slot(court=court, starts_at=datetime(day.year, day.month, day.day, hour), length_min=60, price=price)
+
+
+class FakeService:
+    def __init__(
+        self,
+        slots: list[Slot] = (),
+        error: BaseException | None = None,
+        first_slot: Slot | None = None,
+        now: datetime = NOW,
+    ) -> None:
+        self.slots = list(slots)
+        self.error = error
+        self.first_slot = first_slot  # что найдёт check_month
+        self.current = now
+        self.days: list[date] = []
+        self.months: list[date] = []
+
+    def now(self) -> datetime:
+        return self.current
+
+    def check_month(self, month: date) -> MonthCheck:
+        self.months.append(month)
+        if self.error:
+            raise self.error
+        return MonthCheck(month=month, first_slot=self.first_slot)
+
+    def slots_on(self, day: date) -> list[Slot]:
+        self.days.append(day)
+        if self.error:
+            raise self.error
+        return self.slots
+
+
+class SlowService(FakeService):
+    """Проверки дня и месяца идут по 50 мс, как запросы к API; `max_active` — сколько их шло одновременно."""
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.lock = threading.Lock()
+        self.active = 0
+        self.max_active = 0
+
+    def check_month(self, month: date) -> MonthCheck:
+        self._call_api()
+        return super().check_month(month)
+
+    def slots_on(self, day: date) -> list[Slot]:
+        self._call_api()
+        return super().slots_on(day)
+
+    def _call_api(self) -> None:
+        with self.lock:
+            self.active += 1
+            self.max_active = max(self.max_active, self.active)
+        time.sleep(0.05)
+        with self.lock:
+            self.active -= 1
+
+
+class Chat:
+    """Ответы бота в порядке отправки — и ответом на сообщение, и через `bot.send_message`.
+
+    `failures` — сколько первых `send_message` упадут, как при обрыве связи с Telegram.
+    """
+
+    def __init__(self, chat_id: int, failures: int = 0) -> None:
+        self.chat_id = chat_id
+        self.failures = failures
+        self.texts: list[str] = []
+        self.markups: list[object] = []  # клавиатуры ответов на сообщение
+        self.message = SimpleNamespace(reply_text=AsyncMock(side_effect=self._reply))
+        self.bot = SimpleNamespace(send_message=AsyncMock(side_effect=self._send))
+
+    async def _reply(self, text: str, reply_markup: object = None) -> None:
+        self.texts.append(text)
+        self.markups.append(reply_markup)
+
+    async def _send(self, chat_id: int, text: str) -> None:
+        assert chat_id == self.chat_id
+        if self.failures:
+            self.failures -= 1
+            raise TimedOut()
+        self.texts.append(text)
+
+
+def request(
+    handler, chat_id: int, args: list[str] = (), error: BaseException | None = None, failures: int = 0
+) -> tuple[Chat, Coroutine]:
+    """Вызов обработчика бота как из Telegram, ещё не запущенный, — для одновременных сообщений — и чат ответов."""
+    chat = Chat(chat_id, failures)
+    update = SimpleNamespace(
+        effective_chat=SimpleNamespace(id=chat_id),
+        effective_user=SimpleNamespace(full_name='Аня Петрова', username='anya'),
+        effective_message=chat.message,
+    )
+    return chat, handler(update, SimpleNamespace(args=list(args), error=error, bot=chat.bot))
+
+
+def send(
+    handler, chat_id: int, args: list[str] = (), error: BaseException | None = None, failures: int = 0
+) -> list[str]:
+    """Вызывает обработчик бота как Telegram и возвращает тексты ответов."""
+    chat, call = request(handler, chat_id, args, error, failures)
+    asyncio.run(call)
+    return chat.texts
+
+
+class Recipients:
+    """Бот для рассылки уведомления: `received` — кому ушло, `errors` — чем по очереди падает отправка в чат."""
+
+    def __init__(self, errors: dict[int, list[Exception]] | None = None) -> None:
+        self.errors = errors or {}
+        self.received: list[int] = []
+        self.context = SimpleNamespace(bot=SimpleNamespace(send_message=self._send), job=None)
+
+    async def _send(self, chat_id: int, text: str) -> None:
+        if self.errors.get(chat_id):
+            raise self.errors[chat_id].pop(0)
+        self.received.append(chat_id)
+
+
+def run_job(job, failures: int = 0, data: object = None) -> list[str]:
+    """Выполняет задачу JobQueue бота (`data` — её `job.data`) и возвращает тексты владельцу."""
+    chat = Chat(OWNER, failures)
+    asyncio.run(job(SimpleNamespace(bot=chat.bot, job=SimpleNamespace(data=data))))
+    return chat.texts

@@ -24,7 +24,7 @@ class ApiSettings:
 @dataclass(frozen=True)
 class TelegramSettings:
     token: str
-    owner_chat_id: int  # пока бот отвечает только владельцу
+    owner_chat_id: int  # владелец получает уведомления всегда, его нельзя заблокировать
 
 
 def load_env_file(path: Path = ENV_FILE) -> None:

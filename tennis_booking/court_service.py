@@ -14,6 +14,8 @@ from tennis_booking.responses import ApiError
 MOSCOW = ZoneInfo('Europe/Moscow')
 API_WORKERS = 4  # одновременных запросов недель: спайк 11.12 — 15 кортов за 8–10 с вместо 28–42, с 8 не быстрее
 COURTS_TTL = timedelta(days=1)  # клубы, тарифы и корты почти не меняются, а это 5 последовательных запросов
+# Повторный /courts на любой день той же недели — без 15 запросов. Цена: слот, занятый за это время, ещё виден
+WEEKS_TTL = timedelta(minutes=5)
 
 
 def moscow_now() -> datetime:
@@ -31,11 +33,12 @@ class CourtService:
         self.api = api
         self.now = now
         self._courts: tuple[datetime, list[Court]] | None = None  # когда получены и сами корты
+        self._weeks: dict[tuple[date, int], tuple[datetime, list[Week]]] = {}  # (день, неделя) → когда и недели
 
     def courts(self) -> list[Court]:
         """Корты всех клубов по самому дешёвому тарифу клуба; список запрашивается не чаще раза в COURTS_TTL.
 
-        Без блокировки: бот вызывает сервис по одной проверке за раз (api_lock).
+        Без блокировки: бот вызывает сервис по одной проверке за раз (ApiQueue).
         """
         now = self.now()
         if self._courts is None or now - self._courts[0] >= COURTS_TTL:
@@ -45,10 +48,19 @@ class CourtService:
             self._courts = now, courts
         return self._courts[1]
 
-    def weeks(self, courts: list[Court], week: int) -> list[Week]:
-        """Неделя `week` каждого корта, по API_WORKERS запросов одновременно; порядок — как у `courts`."""
-        with ThreadPoolExecutor(API_WORKERS) as pool:
-            return list(pool.map(lambda court: self.api.free_slots(court, week), courts))
+    def weeks(self, week: int) -> list[Week]:
+        """Неделя `week` каждого корта, по API_WORKERS запросов одновременно; порядок — как у `courts()`.
+
+        Ответ живёт WEEKS_TTL. Номер недели считается от сегодня, поэтому в ключе и день: после полуночи неделя 0 —
+        уже другие дни. Ошибка не кэшируется.
+        """
+        now = self.now()
+        self._weeks = {key: cached for key, cached in self._weeks.items() if now - cached[0] < WEEKS_TTL}
+        key = now.date(), week
+        if key not in self._weeks:
+            with ThreadPoolExecutor(API_WORKERS) as pool:
+                self._weeks[key] = now, list(pool.map(lambda court: self.api.free_slots(court, week), self.courts()))
+        return self._weeks[key][1]
 
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты всех кортов на `day`, ещё не начавшиеся.
@@ -61,7 +73,7 @@ class CourtService:
         week = (day - now.date()).days // 7
 
         slots: list[Slot] = []
-        for result in self.weeks(self.courts(), week):
+        for result in self.weeks(week):
             if not result.first_day <= day <= result.last_day:
                 raise ApiError(
                     f'API вернул неделю {result.first_day:%d.%m}–{result.last_day:%d.%m} вместо недели с {day:%d.%m}'
@@ -77,12 +89,11 @@ class CourtService:
         if last_day < now.date():
             raise ValueError(f'{first_day:%m.%Y} уже прошёл')
 
-        courts = self.courts()
         next_day = max(first_day, now.date())  # первый ещё не проверенный день месяца
         week = (next_day - now.date()).days // 7
         while next_day <= last_day:
             windows = set()
-            for result in self.weeks(courts, week):  # неделя всех кортов целиком, даже если слот у первого
+            for result in self.weeks(week):  # неделя всех кортов целиком, даже если слот у первого
                 windows.add((result.first_day, result.last_day))
                 for slot in result.slots:
                     if first_day <= slot.starts_at.date() <= last_day and slot.starts_at >= now:

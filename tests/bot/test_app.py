@@ -1,0 +1,164 @@
+import asyncio
+from datetime import UTC, date, datetime
+from operator import attrgetter
+from types import SimpleNamespace
+
+import pytest
+from telegram import Bot, CallbackQuery, Message, MessageEntity, Update
+from telegram import Chat as TelegramChat
+from telegram import User as TelegramUser
+from telegram.error import NetworkError
+
+from tennis_booking.bot.app import CONNECT_RETRIES, telegram_request
+from tennis_booking.bot.watch import WATCH_INTERVAL
+from tennis_booking.bot_messages import FAILED
+from tests.bot.helpers import DAY, JANUARY, NOW, OWNER, USER, WATCH_DAY, Chat, SlowService, send
+
+
+def test_unhandled_error_is_logged_with_traceback_and_reported_to_user(caplog, make_bot):
+    failure = RuntimeError('сломалось внутри')
+
+    replies = send(make_bot().on_error, OWNER, error=failure)
+
+    [record] = caplog.records
+    assert record.levelname == 'ERROR' and record.exc_info[1] is failure
+    assert replies == [FAILED]
+
+
+def test_api_is_called_by_one_check_at_a_time(make_bot, storage):
+    days = [date(2026, 12, 21), date(2026, 12, 22)]
+    for day in days:
+        storage.add_pending(OWNER, day)
+    service = SlowService(now=WATCH_DAY)
+    bot = make_bot(service)
+
+    async def start() -> None:  # как после рестарта: повтор проверок и проверка месяца одновременно
+        context = SimpleNamespace(bot=Chat(OWNER).bot, job=SimpleNamespace(data=storage.pending()))
+        await asyncio.gather(bot.day_checks.resume_pending(context), bot.watch.watch_next_month(context))
+
+    asyncio.run(start())
+
+    assert sorted(service.days) == days
+    assert service.months == [JANUARY]
+    assert service.max_active == 1
+
+
+def test_job_error_without_update_is_only_logged(make_bot, caplog):
+    asyncio.run(make_bot().on_error(None, SimpleNamespace(error=RuntimeError('упало в задаче'))))  # у задачи нет update
+
+    [record] = caplog.records
+    assert record.levelname == 'ERROR'
+
+
+def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make_bot):
+    app = make_bot().application('1:test')
+    resume, watch = app.job_queue.jobs()
+
+    async def start() -> datetime:
+        await app.job_queue.start()  # в боте — после getMe и deleteWebhook, через секунды после регистрации
+        first_watch = watch.next_t
+        await app.job_queue.stop()
+        return first_watch
+
+    first_watch = asyncio.run(start())
+
+    assert [resume.name, watch.name] == ['resume_pending', 'watch_next_month']
+    assert resume.job.misfire_grace_time is None and watch.job.misfire_grace_time is None  # опоздание не пропуск
+    assert first_watch <= datetime.now(UTC)
+    assert watch.job.trigger.interval == WATCH_INTERVAL
+
+
+def test_restart_repeats_only_checks_interrupted_before_the_start(make_bot, storage):
+    interrupted = storage.add_pending(OWNER, DAY)
+    app = make_bot().application('1:test')
+    storage.add_pending(OWNER, date(2026, 12, 13))  # /courts из очереди Telegram: на него ответит свой обработчик
+
+    resume, _ = app.job_queue.jobs()
+
+    assert resume.data == [interrupted]
+
+
+def telegram_update(
+    text: str, edited: bool = False, chat_type: str = TelegramChat.PRIVATE, chat_id: int = OWNER
+) -> Update:
+    entities = [MessageEntity(MessageEntity.BOT_COMMAND, 0, len(text.split()[0]))] if text.startswith('/') else None
+    message = Message(1, NOW, TelegramChat(chat_id, chat_type), text=text, entities=entities)
+    return Update(1, edited_message=message) if edited else Update(1, message=message)
+
+
+def handled(app, update: Update) -> bool:
+    update.effective_message.set_bot(SimpleNamespace(username='courts_bot'))  # без getMe
+    return any(handler.check_update(update) for handler in app.handlers[0])
+
+
+@pytest.mark.parametrize('text', ['/start', '/courts 2026-12-12', '/status', '/help', 'привет'])
+def test_edited_message_is_ignored(make_bot, text):
+    app = make_bot().application('1:test')
+
+    assert handled(app, telegram_update(text, edited=False))
+    assert not handled(app, telegram_update(text, edited=True))
+
+
+@pytest.mark.parametrize(
+    ('text', 'chat_id', 'callback'),
+    [
+        ('/start', OWNER, 'access.start'),  # не в общий обработчик
+        ('/help', OWNER, 'access.help'),
+        ('привет', OWNER, 'access.help'),
+        ('/users', OWNER, 'access.users'),
+        ('/users', USER, 'access.help'),  # не владельцу — как любое другое сообщение
+    ],
+)
+def test_message_goes_to_its_handler(make_bot, text, chat_id, callback):
+    bot = make_bot()
+    app = bot.application('1:test')
+    update = telegram_update(text, chat_id=chat_id)
+    update.effective_message.set_bot(SimpleNamespace(username='courts_bot'))
+
+    first = next(handler for handler in app.handlers[0] if handler.check_update(update))
+
+    assert first.callback == attrgetter(callback)(bot)
+
+
+@pytest.mark.parametrize(('data', 'expected'), [('block:1001', True), ('unblock:-5', True), ('block:x', False)])
+def test_users_buttons_go_to_their_handler(make_bot, data, expected):
+    bot = make_bot()
+    app = bot.application('1:test')
+    query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
+    update = Update(1, callback_query=query)
+
+    assert [handler.callback for handler in app.handlers[0] if handler.check_update(update)] == (
+        [bot.access.user_button] if expected else []
+    )
+
+
+def test_messages_outside_private_chats_are_ignored(make_bot):
+    app = make_bot().application('1:test')
+
+    assert not handled(app, telegram_update('/courts 2026-12-12', chat_type=TelegramChat.GROUP))
+
+
+def test_telegram_request_retries_broken_tls_handshake(monkeypatch):
+    # как 10.12 на VPS: TCP-соединение есть, TLS-рукопожатие обрывается
+    monkeypatch.setattr('httpcore._async.connection.RETRIES_BACKOFF_FACTOR', 0)  # без пауз 0,5 и 1 с между попытками
+    connections = 0
+
+    async def drop(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal connections
+        connections += 1
+        writer.close()
+
+    async def get_me() -> None:
+        server = await asyncio.start_server(drop, '127.0.0.1', 0)
+        port = server.sockets[0].getsockname()[1]
+        request = telegram_request(pool_size=1)
+        await request.initialize()
+        try:
+            await Bot('1:test', base_url=f'https://127.0.0.1:{port}/bot', request=request).get_me()
+        finally:
+            await request.shutdown()
+            server.close()
+
+    with pytest.raises(NetworkError, match='ConnectError'):
+        asyncio.run(get_me())
+    assert connections == 1 + CONNECT_RETRIES

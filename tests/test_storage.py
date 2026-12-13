@@ -1,12 +1,15 @@
+import sqlite3
 from datetime import date, datetime
 
 import pytest
 
-from tennis_booking.storage import PendingCheck, Storage
+from tennis_booking.storage import Delivery, PendingCheck, Storage, User, UserStatus
 
 JANUARY = date(2027, 1, 1)
 NOTIFIED = datetime(2026, 12, 21, 14, 5, 30)
 OWNER = 111
+FRIEND = 222
+MESSAGE = 'Открылась запись на 01.2027.'
 DAY = date(2026, 12, 12)
 
 
@@ -24,11 +27,12 @@ def storage(db_path):
 
 def test_new_storage_is_empty(storage):
     assert storage.notified_at(JANUARY) is None
+    assert storage.undelivered(JANUARY) == []
     assert storage.pending() == []
 
 
 def test_mark_notified_records_the_month_only(storage):
-    storage.mark_notified(date(2027, 1, 20), NOTIFIED)
+    storage.mark_notified(date(2027, 1, 20), NOTIFIED, MESSAGE, [OWNER])
 
     assert storage.notified_at(JANUARY) == NOTIFIED
     assert storage.notified_at(date(2027, 1, 31)) == NOTIFIED
@@ -37,10 +41,79 @@ def test_mark_notified_records_the_month_only(storage):
 
 
 def test_second_mark_of_the_same_month_keeps_the_first_notification(storage):
-    storage.mark_notified(JANUARY, NOTIFIED)
-    storage.mark_notified(JANUARY, datetime(2026, 12, 22, 10, 0))
+    storage.mark_notified(JANUARY, NOTIFIED, MESSAGE, [OWNER])
+    storage.mark_delivered(JANUARY, OWNER)
+    storage.mark_notified(JANUARY, datetime(2026, 12, 22, 10, 0), 'другой текст', [OWNER, FRIEND])
 
     assert storage.notified_at(JANUARY) == NOTIFIED
+    assert storage.undelivered(JANUARY) == []  # повторная отметка не ставит уведомления заново
+
+
+def test_delivered_notification_leaves_the_queue_of_that_recipient_only(storage):
+    storage.mark_notified(JANUARY, NOTIFIED, MESSAGE, [OWNER, FRIEND])
+
+    storage.mark_delivered(JANUARY, OWNER)
+
+    assert storage.undelivered(JANUARY) == [Delivery(chat_id=FRIEND, message=MESSAGE)]
+
+
+def test_new_month_drops_undelivered_notifications_of_older_months(storage):
+    storage.mark_notified(JANUARY, NOTIFIED, MESSAGE, [OWNER])  # так и не ушло
+
+    storage.mark_notified(date(2027, 2, 1), NOTIFIED, 'февраль', [FRIEND])
+
+    assert storage.undelivered(JANUARY) == []
+    assert storage.undelivered(date(2027, 2, 1)) == [Delivery(chat_id=FRIEND, message='февраль')]
+
+
+def test_new_user_is_active(storage):
+    storage.add_user(FRIEND, 'Аня (@anya)', NOTIFIED)
+
+    assert storage.user_status(FRIEND) is UserStatus.ACTIVE
+    assert storage.user_status(OWNER) is None
+    assert storage.active_users() == [FRIEND]
+
+
+def test_only_active_users_are_listed(storage):
+    for chat_id, status in [(FRIEND, UserStatus.BLOCKED), (333, UserStatus.LEFT), (444, UserStatus.ACTIVE)]:
+        storage.add_user(chat_id, 'Имя', NOTIFIED)
+        storage.set_user_status(chat_id, status)
+
+    assert storage.active_users() == [444]
+    assert storage.user_status(FRIEND) is UserStatus.BLOCKED
+
+
+def test_users_are_listed_in_joining_order(storage):
+    storage.add_user(444, 'Вика', datetime(2026, 12, 12, 9, 0))
+    storage.add_user(FRIEND, 'Аня (@anya)', datetime(2026, 12, 11, 18, 30))
+    storage.set_user_status(444, UserStatus.LEFT)
+
+    assert storage.users() == [
+        User(chat_id=FRIEND, name='Аня (@anya)', status=UserStatus.ACTIVE, joined_at=datetime(2026, 12, 11, 18, 30)),
+        User(chat_id=444, name='Вика', status=UserStatus.LEFT, joined_at=datetime(2026, 12, 12, 9, 0)),
+    ]
+
+
+def test_status_of_unknown_chat_is_not_set(storage):
+    storage.set_user_status(OWNER, UserStatus.LEFT)
+
+    assert storage.user_status(OWNER) is None
+
+
+def test_database_from_before_deliveries_keeps_notified_months(db_path):  # база на VPS с 10.12
+    db = sqlite3.connect(db_path)
+    db.executescript(
+        'CREATE TABLE notified_months (month TEXT PRIMARY KEY, notified_at TEXT NOT NULL);'
+        "INSERT INTO notified_months VALUES ('2027-01', '2026-12-11 15:47:53');"
+    )
+    db.close()
+
+    storage = Storage(db_path)
+    try:
+        assert storage.notified_at(JANUARY) == datetime(2026, 12, 11, 15, 47, 53)
+        assert storage.undelivered(JANUARY) == []
+    finally:
+        storage.close()
 
 
 def test_pending_checks_are_listed_in_request_order(storage):
@@ -62,13 +135,14 @@ def test_removed_check_is_no_longer_pending(storage):
 
 def test_state_survives_reopening(db_path):
     first = Storage(db_path)
-    first.mark_notified(JANUARY, NOTIFIED)
+    first.mark_notified(JANUARY, NOTIFIED, MESSAGE, [OWNER])
     check = first.add_pending(OWNER, DAY)
     first.close()
 
     reopened = Storage(db_path)
     try:
         assert reopened.notified_at(JANUARY) == NOTIFIED
+        assert reopened.undelivered(JANUARY) == [Delivery(chat_id=OWNER, message=MESSAGE)]
         assert reopened.pending() == [PendingCheck(id=check.id, chat_id=OWNER, day=DAY)]
     finally:
         reopened.close()
