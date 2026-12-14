@@ -5,9 +5,26 @@ import pytest
 from telegram.error import Forbidden, TimedOut
 
 from tennis_booking.bot.watch import month_to_watch
+from tennis_booking.bot_messages import WatchAttempt, format_month_open, format_status
+from tennis_booking.models import MonthCheck
 from tennis_booking.responses import ApiError
 from tennis_booking.storage import UserStatus
-from tests.bot.helpers import HARD, JANUARY, NOW, OWNER, USER, WATCH_DAY, FakeService, Recipients, run_job, send, slot
+from tests.bot.helpers import (
+    HARD,
+    JANUARY,
+    NOW,
+    OWNER,
+    USER,
+    WATCH_DAY,
+    FakeService,
+    Recipients,
+    add_users,
+    run_job,
+    send,
+    slot,
+)
+
+JANUARY_SLOT = slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))
 
 
 @pytest.mark.parametrize(
@@ -31,40 +48,35 @@ def test_watch_sends_nothing_while_month_is_closed(make_bot, storage):
     assert service.months == [JANUARY]
     assert storage.notified_at(JANUARY) is None
     assert send(bot.watch.status, OWNER) == [
-        'Слежу за записью на 01.2027, проверяю раз в час.\nПоследняя проверка 20.12 09:00: свободных слотов нет.'
+        format_status(JANUARY, None, False, WatchAttempt(at=WATCH_DAY, month=JANUARY, error=None))
     ]
 
 
 def test_watch_notifies_once_when_month_opens(make_bot, storage):
-    service = FakeService(now=WATCH_DAY, first_slot=slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3)))
+    service = FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT)
     bot = make_bot(service)
 
     first = run_job(bot.watch.watch_next_month)
     second = run_job(bot.watch.watch_next_month)
 
-    assert first == [
-        'Открылась запись на 01.2027.\n'
-        'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽ (до N человек)\n'
-        'Все слоты на этот день: /courts 2027-01-03'
-    ]
+    assert first == [format_month_open(MonthCheck(month=JANUARY, first_slot=JANUARY_SLOT))]
     assert second == []
     assert service.months == [JANUARY]  # после уведомления месяц больше не проверяем
     assert storage.notified_at(JANUARY) == WATCH_DAY
-    assert send(bot.watch.status, OWNER) == ['Запись на 01.2027 открыта — заметил 20.12 09:00.']
+    assert send(bot.watch.status, OWNER) == [format_status(JANUARY, WATCH_DAY, False, None)]
 
 
 def test_unsent_notification_is_retried_without_checking_the_month_again(make_bot, storage):
-    service = FakeService(now=WATCH_DAY, first_slot=slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3)))
+    service = FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT)
     bot = make_bot(service)
 
     assert run_job(bot.watch.watch_next_month, failures=1) == []
 
     assert storage.notified_at(JANUARY) == WATCH_DAY
-    assert send(bot.watch.status, OWNER) == [
-        'Запись на 01.2027 открыта — заметил 20.12 09:00.\nУведомление тебе не ушло, повторю через час.'
+    assert send(bot.watch.status, OWNER) == [format_status(JANUARY, WATCH_DAY, True, None)]
+    assert run_job(bot.watch.watch_next_month) == [
+        format_month_open(MonthCheck(month=JANUARY, first_slot=JANUARY_SLOT))
     ]
-    [notification] = run_job(bot.watch.watch_next_month)
-    assert notification.startswith('Открылась запись на 01.2027.')
     assert service.months == [JANUARY]  # повтор — из очереди, без запроса к API
     assert storage.undelivered(JANUARY) == []
 
@@ -85,20 +97,18 @@ def test_failed_recipient_does_not_block_the_others_and_gets_only_a_retry(make_b
 
 
 def test_month_notification_goes_to_the_owner_and_active_users_only(make_bot, storage):
-    for chat_id, status in [(USER, UserStatus.ACTIVE), (333, UserStatus.BLOCKED), (444, UserStatus.LEFT)]:
-        storage.add_user(chat_id, 'Имя', NOW)
-        storage.set_user_status(chat_id, status)
-    bot = make_bot(FakeService(now=WATCH_DAY, first_slot=slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))))
+    [active, _, _] = add_users(storage, UserStatus.ACTIVE, UserStatus.BLOCKED, UserStatus.LEFT)
+    bot = make_bot(FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT))
     recipients = Recipients()
 
     asyncio.run(bot.watch.watch_next_month(recipients.context))
 
-    assert recipients.received == [OWNER, USER]
+    assert recipients.received == [OWNER, active]
 
 
 def test_recipient_who_blocked_the_bot_leaves_and_is_not_retried(make_bot, storage):
     storage.add_user(USER, 'Аня', NOW)
-    bot = make_bot(FakeService(now=WATCH_DAY, first_slot=slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))))
+    bot = make_bot(FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT))
     recipients = Recipients(errors={USER: [Forbidden('Forbidden: bot was blocked by the user')]})
 
     asyncio.run(bot.watch.watch_next_month(recipients.context))
@@ -115,8 +125,14 @@ def test_unexpected_watch_error_is_reported_by_status(make_bot, storage):
         run_job(bot.watch.watch_next_month)
 
     assert storage.notified_at(JANUARY) is None
-    [reply] = send(bot.watch.status, OWNER)
-    assert reply.endswith('Последняя проверка 20.12 09:00 не удалась: Expecting value: line 1 column 1 (char 0)')
+    assert send(bot.watch.status, OWNER) == [
+        format_status(
+            JANUARY,
+            None,
+            False,
+            WatchAttempt(at=WATCH_DAY, month=JANUARY, error='Expecting value: line 1 column 1 (char 0)'),
+        )
+    ]
 
 
 def test_watch_api_error_is_not_a_notification(make_bot, storage, caplog):
@@ -126,5 +142,8 @@ def test_watch_api_error_is_not_a_notification(make_bot, storage, caplog):
     assert storage.notified_at(JANUARY) is None
     [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
     assert 'Сервер временно не доступен' in warning.getMessage()
-    [reply] = send(bot.watch.status, OWNER)
-    assert reply.endswith('не удалась: 1C: Сервер временно не доступен')
+    assert send(bot.watch.status, OWNER) == [
+        format_status(
+            JANUARY, None, False, WatchAttempt(at=WATCH_DAY, month=JANUARY, error='1C: Сервер временно не доступен')
+        )
+    ]

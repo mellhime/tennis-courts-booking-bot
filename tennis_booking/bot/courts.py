@@ -14,7 +14,7 @@ from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot_messages import FAILED, day_title, format_day, parse_day, split_message
 from tennis_booking.court_service import CourtService
 from tennis_booking.responses import ApiError
-from tennis_booking.storage import PendingCheck, Storage, UserStatus
+from tennis_booking.storage import PendingCheck, Storage
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ class DayChecks:
             await self._answer_day(bot, check, intro)
         except Forbidden:  # пользователь заблокировал бота: ответ ему не нужен, повтор после старта — тоже
             log.info('/courts %s: пользователь заблокировал бота', check.day)
-            self.storage.set_user_status(check.chat_id, UserStatus.LEFT)
+            self.storage.mark_left(check.chat_id)
         except Exception:
             log.error('/courts %s: необработанная ошибка', check.day, exc_info=True)
             try:

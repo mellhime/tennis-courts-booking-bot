@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 from telegram.error import TimedOut
 
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
+from tennis_booking.storage import Storage, UserStatus
 
 OWNER = 111
 USER = 222
@@ -25,6 +26,16 @@ def slot(club: Club, court_title: str, hour: int, price: int = 3400, day: date =
     service = Service(id=f'{club.id}-small', title='до N человек', price=price)
     court = Court(club=club, id=court_title, title=court_title, service=service)
     return Slot(court=court, starts_at=datetime(day.year, day.month, day.day, hour), length_min=60, price=price)
+
+
+def add_users(storage: Storage, *statuses: UserStatus) -> list[int]:
+    """Пользователи 1001, 1002, … с этими статусами, в порядке прихода."""
+    chat_ids = []
+    for n, status in enumerate(statuses, start=1):
+        storage.add_user(1000 + n, f'Игрок {n}', datetime(2026, 12, 11, 10, n))
+        storage.set_user_status(1000 + n, status)
+        chat_ids.append(1000 + n)
+    return chat_ids
 
 
 class FakeService:

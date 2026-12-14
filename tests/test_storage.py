@@ -1,9 +1,9 @@
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime
 
-import pytest
-
 from tennis_booking.storage import Delivery, PendingCheck, Storage, User, UserStatus
+from tests.bot.helpers import add_users
 
 JANUARY = date(2027, 1, 1)
 NOTIFIED = datetime(2026, 12, 21, 14, 5, 30)
@@ -11,18 +11,6 @@ OWNER = 111
 FRIEND = 222
 MESSAGE = 'Открылась запись на 01.2027.'
 DAY = date(2026, 12, 12)
-
-
-@pytest.fixture
-def db_path(tmp_path):
-    return tmp_path / 'state.sqlite3'
-
-
-@pytest.fixture
-def storage(db_path):
-    storage = Storage(db_path)
-    yield storage
-    storage.close()
 
 
 def test_new_storage_is_empty(storage):
@@ -75,12 +63,10 @@ def test_new_user_is_active(storage):
 
 
 def test_only_active_users_are_listed(storage):
-    for chat_id, status in [(FRIEND, UserStatus.BLOCKED), (333, UserStatus.LEFT), (444, UserStatus.ACTIVE)]:
-        storage.add_user(chat_id, 'Имя', NOTIFIED)
-        storage.set_user_status(chat_id, status)
+    blocked, _, active = add_users(storage, UserStatus.BLOCKED, UserStatus.LEFT, UserStatus.ACTIVE)
 
-    assert storage.active_users() == [444]
-    assert storage.user_status(FRIEND) is UserStatus.BLOCKED
+    assert storage.active_users() == [active]
+    assert storage.user_status(blocked) is UserStatus.BLOCKED
 
 
 def test_users_are_listed_in_joining_order(storage):
@@ -92,6 +78,16 @@ def test_users_are_listed_in_joining_order(storage):
         User(chat_id=FRIEND, name='Аня (@anya)', status=UserStatus.ACTIVE, joined_at=datetime(2026, 12, 11, 18, 30)),
         User(chat_id=444, name='Вика', status=UserStatus.LEFT, joined_at=datetime(2026, 12, 12, 9, 0)),
     ]
+
+
+def test_only_active_user_leaves(storage):
+    active, blocked = add_users(storage, UserStatus.ACTIVE, UserStatus.BLOCKED)
+
+    storage.mark_left(active)
+    storage.mark_left(blocked)
+
+    assert storage.user_status(active) is UserStatus.LEFT
+    assert storage.user_status(blocked) is UserStatus.BLOCKED  # иначе /start вернул бы ему доступ
 
 
 def test_status_of_unknown_chat_is_not_set(storage):
@@ -108,12 +104,9 @@ def test_database_from_before_deliveries_keeps_notified_months(db_path):  # ба
     )
     db.close()
 
-    storage = Storage(db_path)
-    try:
+    with closing(Storage(db_path)) as storage:
         assert storage.notified_at(JANUARY) == datetime(2026, 12, 11, 15, 47, 53)
         assert storage.undelivered(JANUARY) == []
-    finally:
-        storage.close()
 
 
 def test_pending_checks_are_listed_in_request_order(storage):
@@ -139,10 +132,7 @@ def test_state_survives_reopening(db_path):
     check = first.add_pending(OWNER, DAY)
     first.close()
 
-    reopened = Storage(db_path)
-    try:
+    with closing(Storage(db_path)) as reopened:
         assert reopened.notified_at(JANUARY) == NOTIFIED
         assert reopened.undelivered(JANUARY) == [Delivery(chat_id=OWNER, message=MESSAGE)]
         assert reopened.pending() == [PendingCheck(id=check.id, chat_id=OWNER, day=DAY)]
-    finally:
-        reopened.close()

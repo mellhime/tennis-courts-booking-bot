@@ -1,6 +1,5 @@
 """Свободные корты на дату и проверка, открыта ли запись на месяц."""
 
-import calendar
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +20,11 @@ WEEKS_TTL = timedelta(minutes=5)
 def moscow_now() -> datetime:
     """Текущее московское время без часового пояса — в том же виде, что время слотов из API."""
     return datetime.now(MOSCOW).replace(tzinfo=None)
+
+
+def next_month(day: date) -> date:
+    """Первое число месяца после `day`."""
+    return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
 
 
 def cheapest_tariff(services: list[Service]) -> Service:
@@ -85,7 +89,7 @@ class CourtService:
         """Ищет хотя бы один свободный слот в месяце `month` (любое число месяца) и останавливается на первом."""
         now = self.now()
         first_day = month.replace(day=1)
-        last_day = month.replace(day=calendar.monthrange(month.year, month.month)[1])
+        last_day = next_month(month) - timedelta(days=1)
         if last_day < now.date():
             raise ValueError(f'{first_day:%m.%Y} уже прошёл')
 

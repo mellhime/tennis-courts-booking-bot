@@ -87,6 +87,17 @@ def test_debug_data_raises_when_1c_call_failed():
         debug_data(response, 'rental_times')
 
 
+@pytest.mark.parametrize(
+    ('data_resp', 'kind'), [({'result': True}, 'NoneType'), ({'result': True, 'data': {}}, 'dict')]
+)
+def test_debug_data_raises_when_1c_returns_no_list(data_resp, kind):  # не «слотов нет»
+    response = load_fixture('hard_week1_free_slots.json')
+    response['_debug']['rental_times'][0]['data_resp'] = data_resp
+
+    with pytest.raises(ApiError, match=f'data типа {kind} вместо списка'):
+        debug_data(response, 'rental_times')
+
+
 def test_debug_data_raises_when_call_is_missing():
     response = load_fixture('hard_week1_free_slots.json')
     del response['_debug']['rental_times']

@@ -83,7 +83,10 @@ def debug_data(response: Json, key: str, **expected: str) -> list[Json]:
     api_response = calls[0].get('data_resp') or {}
     if not api_response.get('result'):
         raise ApiError(f'{key}: 1С вернула result={api_response.get("result")!r}')
-    return api_response.get('data') or []
+    data = api_response.get('data')
+    if not isinstance(data, list):  # пустой ответ 1С — [], а не отсутствие data: иначе ошибка сошла бы за «слотов нет»
+        raise ApiError(f'{key}: 1С вернула data типа {type(data).__name__} вместо списка')
+    return data
 
 
 def _parse[Raw, Model](kind: str, items: Iterable[Raw], build: Callable[[Raw], Model]) -> list[Model]:

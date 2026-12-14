@@ -13,21 +13,17 @@ def basic_config(monkeypatch):
     return calls
 
 
-def test_configure_logging_uses_log_level(basic_config, monkeypatch):
-    monkeypatch.setenv('LOG_LEVEL', 'debug')
+@pytest.mark.parametrize(('env', 'level'), [('debug', 'DEBUG'), (None, 'INFO')])
+def test_configure_logging_uses_log_level(basic_config, monkeypatch, env, level):
+    if env is None:
+        monkeypatch.delenv('LOG_LEVEL', raising=False)
+    else:
+        monkeypatch.setenv('LOG_LEVEL', env)
 
     config.configure_logging()
 
-    assert basic_config[0]['level'] == 'DEBUG'
+    assert basic_config[0]['level'] == level
     assert all(logging.getLogger(name).level == logging.WARNING for name in config.QUIET_LOGGERS)
-
-
-def test_configure_logging_defaults_to_info(basic_config, monkeypatch):
-    monkeypatch.delenv('LOG_LEVEL', raising=False)
-
-    config.configure_logging()
-
-    assert basic_config[0]['level'] == 'INFO'
 
 
 def test_secrets_are_masked_in_messages_and_tracebacks(basic_config, monkeypatch):

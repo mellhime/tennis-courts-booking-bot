@@ -7,10 +7,10 @@ from unittest.mock import AsyncMock
 import pytest
 from telegram.error import Forbidden, TimedOut
 
-from tennis_booking.bot_messages import FAILED
+from tennis_booking.bot_messages import FAILED, format_day
 from tennis_booking.responses import ApiError
 from tennis_booking.storage import UserStatus
-from tests.bot.helpers import DAY, HARD, NOW, OWNER, USER, FakeService, request, run_job, send, slot
+from tests.bot.helpers import DAY, HARD, NOW, OWNER, USER, FakeService, add_users, request, run_job, send, slot
 
 
 def test_courts_replies_with_free_slots(make_bot, storage, caplog):
@@ -20,10 +20,7 @@ def test_courts_replies_with_free_slots(make_bot, storage, caplog):
     replies = send(make_bot(service).day_checks.courts, OWNER, ['2026-12-12'])
 
     assert service.days == [DAY]
-    assert replies == [
-        'Проверяю 12.12 (сб), это до полуминуты…',
-        '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД · до N человек\n07:00  Корт №1 — 3400₽',
-    ]
+    assert replies == ['Проверяю 12.12 (сб), это до полуминуты…', format_day(DAY, service.slots)]
     assert storage.pending() == []
     assert [r.getMessage().split(' за ')[0] for r in caplog.records] == [
         '/courts 2026-12-12: проверяю',
@@ -112,10 +109,7 @@ def test_restart_repeats_interrupted_check_and_answers(make_bot, storage):
     replies = run_job(make_bot(service).day_checks.resume_pending, data=storage.pending())
 
     assert service.days == [DAY]
-    assert replies == [
-        'Бот перезапускался, повторяю проверку на 12.12 (сб)…',
-        '12.12 (сб), свободных слотов: 1\n\nКРЫТЫЕ КОРТЫ ХАРД · до N человек\n07:00  Корт №1 — 3400₽',
-    ]
+    assert replies == ['Бот перезапускался, повторяю проверку на 12.12 (сб)…', format_day(DAY, service.slots)]
     assert storage.pending() == []
 
 
@@ -138,24 +132,28 @@ def test_restart_failure_of_one_check_does_not_stop_the_others(make_bot, storage
         make_bot().day_checks.resume_pending, failures=1, data=storage.pending()
     )  # не ушло сообщение о прошедшей дате
 
-    assert replies == [
-        'Бот перезапускался, повторяю проверку на 12.12 (сб)…',
-        '12.12 (сб): свободных кортов нет — всё занято или запись ещё не открыта.',
-    ]
+    assert replies == ['Бот перезапускался, повторяю проверку на 12.12 (сб)…', format_day(DAY, [])]
     assert storage.pending() == [past]  # без ответа — повторим при следующем старте
     [record] = [r for r in caplog.records if r.levelname == 'ERROR']
     assert isinstance(record.exc_info[1], TimedOut)
 
 
-def test_courts_of_a_user_who_blocked_the_bot_is_dropped(make_bot, storage):
-    storage.add_user(USER, 'Аня', NOW)
-    check = storage.add_pending(USER, DAY)
+@pytest.mark.parametrize(
+    ('status', 'after'),
+    [
+        (UserStatus.ACTIVE, UserStatus.LEFT),
+        (UserStatus.BLOCKED, UserStatus.BLOCKED),  # владелец заблокировал, пока шла проверка: /start не вернёт доступ
+    ],
+)
+def test_courts_of_a_user_who_blocked_the_bot_is_dropped(make_bot, storage, status, after):
+    [user] = add_users(storage, status)
+    check = storage.add_pending(user, DAY)
     blocked = SimpleNamespace(send_message=AsyncMock(side_effect=Forbidden('Forbidden: bot was blocked by the user')))
 
     asyncio.run(make_bot().day_checks._check_day(blocked, check, 'Проверяю 12.12 (сб)…'))
 
     assert storage.pending() == []  # не повторять после старта
-    assert storage.user_status(USER) is UserStatus.LEFT
+    assert storage.user_status(user) is after
 
 
 def run_together(*calls) -> None:
@@ -174,7 +172,7 @@ def test_second_courts_while_the_first_is_running_is_refused(make_bot, storage):
     run_together(first_call, second_call)
 
     assert service.days == [DAY]
-    assert first.texts[-1].startswith('12.12 (сб)')
+    assert first.texts[-1] == format_day(DAY, [])
     assert second.texts == ['Ещё проверяю 12.12 (сб), дождись ответа.']
     assert storage.pending() == []
 
@@ -198,4 +196,4 @@ def test_next_courts_is_accepted_after_a_failed_check(make_bot):
 
     service.error = None
 
-    assert send(bot.day_checks.courts, OWNER, ['2026-12-13'])[-1].startswith('13.12 (вс)')
+    assert send(bot.day_checks.courts, OWNER, ['2026-12-13'])[-1] == format_day(date(2026, 12, 13), [])

@@ -2,7 +2,6 @@ import http.client
 import io
 import json
 import logging
-from datetime import date
 from typing import Any
 
 import pytest
@@ -10,7 +9,7 @@ import pytest
 from tennis_booking import api_client
 from tennis_booking.api_client import CalendarApi
 from tennis_booking.config import ApiSettings
-from tennis_booking.responses import ApiError
+from tennis_booking.responses import ApiError, parse_clubs, parse_week
 from tests.samples import HARD, HARD_COURT_1, HARD_FROM_4, load_fixture
 
 
@@ -48,10 +47,7 @@ def test_free_slots_sends_widget_request(api, api_responses):
 
     week = api.free_slots(HARD_COURT_1, week=1)
 
-    assert (week.first_day, len(week.slots)) == (
-        date(2026, 12, 13),
-        5,
-    )  # ответ разобран, подробности — в test_responses
+    assert week == parse_week(load_fixture('hard_week1_free_slots.json'), HARD_COURT_1)  # разбор — в test_responses
     [request] = sent
     assert request.full_url == 'https://api.example.test/json/v2/'
     assert request.get_method() == 'POST'
@@ -82,7 +78,7 @@ def test_clubs_requests_without_club_service_and_room(api, api_responses):
     assert params['salonId'] == ''
     assert 'service_id' not in params
     assert 'room_id' not in params
-    assert sorted(club.title for club in clubs) == ['КРЫТЫЕ КОРТЫ ГРУНТ', 'КРЫТЫЕ КОРТЫ ХАРД']
+    assert clubs == parse_clubs(load_fixture('default_response.json'))
 
 
 def test_clubs_raises_on_is_error(api, api_responses):
@@ -100,7 +96,7 @@ def test_clubs_retries_once_when_1c_is_unavailable(api, api_responses, caplog):
 
     assert len(sent) == 2
     assert sent[0].data == sent[1].data
-    assert sorted(club.title for club in clubs) == ['КРЫТЫЕ КОРТЫ ГРУНТ', 'КРЫТЫЕ КОРТЫ ХАРД']
+    assert clubs == parse_clubs(load_fixture('default_response.json'))
     assert [r.levelname for r in caplog.records] == ['WARNING']
     assert 'Сервер временно не доступен' in caplog.text and 'повтор' in caplog.text
 

@@ -27,9 +27,9 @@ class TelegramSettings:
     owner_chat_id: int  # владелец получает уведомления всегда, его нельзя заблокировать
 
 
-def load_env_file(path: Path = ENV_FILE) -> None:
+def load_env_file() -> None:
     """Добавляет переменные из .env в окружение; уже заданные в окружении не перезаписываются."""
-    load_dotenv(path)
+    load_dotenv(ENV_FILE)
 
 
 class RedactingFormatter(logging.Formatter):

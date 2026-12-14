@@ -1,6 +1,5 @@
 import asyncio
 import logging
-from datetime import datetime
 from operator import attrgetter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,9 +8,9 @@ import pytest
 
 from tennis_booking.bot.access import users_keyboard
 from tennis_booking.bot.app import CourtsBot
-from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_users
-from tennis_booking.storage import Storage, UserStatus
-from tests.bot.helpers import DAY, HARD, NOW, OWNER, USER, Chat, FakeService, send, slot
+from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_day, format_users
+from tennis_booking.storage import UserStatus
+from tests.bot.helpers import DAY, HARD, NOW, OWNER, USER, FakeService, add_users, request, send, slot
 
 
 def test_start_makes_a_user(make_bot, storage, caplog):
@@ -43,7 +42,7 @@ def test_user_gets_free_slots(make_bot, storage):
     replies = send(make_bot(service).day_checks.courts, USER, ['2026-12-12'])
 
     assert service.days == [DAY]
-    assert replies[-1].startswith('12.12 (сб), свободных слотов: 1')
+    assert replies[-1] == format_day(DAY, service.slots)
 
 
 @pytest.mark.parametrize('command', ['access.start', 'day_checks.courts', 'access.help', 'watch.status'])
@@ -89,26 +88,15 @@ def test_help_for_owner_mentions_users(make_bot):
     assert '/users' in OWNER_HELP and '/users' not in HELP
 
 
-def add_users(storage: Storage, *statuses: UserStatus) -> list[int]:
-    """Пользователи 1001, 1002, … с этими статусами, в порядке прихода."""
-    chat_ids = []
-    for n, status in enumerate(statuses, start=1):
-        storage.add_user(1000 + n, f'Игрок {n}', datetime(2026, 12, 11, 10, n))
-        storage.set_user_status(1000 + n, status)
-        chat_ids.append(1000 + n)
-    return chat_ids
-
-
 def button_labels(markup) -> list[tuple[str, str]]:
     return [(button.text, button.callback_data) for [button] in markup.inline_keyboard]
 
 
 def test_users_lists_everyone_with_block_buttons(make_bot, storage):
     add_users(storage, UserStatus.ACTIVE, UserStatus.BLOCKED, UserStatus.LEFT)
-    chat = Chat(OWNER)
-    update = SimpleNamespace(effective_chat=SimpleNamespace(id=OWNER), effective_message=chat.message)
+    chat, call = request(make_bot().access.users, OWNER)
 
-    asyncio.run(make_bot().access.users(update, SimpleNamespace()))
+    asyncio.run(call)
 
     assert chat.texts == [format_users(storage.users())]
     assert button_labels(chat.markups[0]) == [
@@ -119,12 +107,11 @@ def test_users_lists_everyone_with_block_buttons(make_bot, storage):
 
 
 def test_users_without_users_has_no_buttons(make_bot):
-    chat = Chat(OWNER)
-    update = SimpleNamespace(effective_chat=SimpleNamespace(id=OWNER), effective_message=chat.message)
+    chat, call = request(make_bot().access.users, OWNER)
 
-    asyncio.run(make_bot().access.users(update, SimpleNamespace()))
+    asyncio.run(call)
 
-    assert chat.texts == ['Пользователей пока нет.']
+    assert chat.texts == [format_users([])]
     assert chat.markups == [None]
 
 

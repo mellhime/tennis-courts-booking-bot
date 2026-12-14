@@ -10,6 +10,7 @@ from tennis_booking.court_service import CourtService
 from tennis_booking.storage import Storage, User, UserStatus
 
 USER_BUTTON = r'^(block|unblock):-?\d+$'  # callback_data кнопок /users: действие и chat_id
+USER_ACTIONS = {'block': (UserStatus.BLOCKED, 'Заблокирован'), 'unblock': (UserStatus.ACTIVE, 'Разблокирован')}
 
 log = logging.getLogger(__name__)
 
@@ -37,14 +38,13 @@ class Access:
             elif status is UserStatus.LEFT:
                 self.storage.set_user_status(chat_id, UserStatus.ACTIVE)
                 log.info('/start: пользователь вернулся')
-        await update.effective_message.reply_text(OWNER_HELP if chat_id == self.owner_chat_id else HELP)
+        await update.effective_message.reply_text(self._help(chat_id))
 
     async def help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self.can_use_bot(update):
             return
         log.info('/help')
-        owner = update.effective_chat.id == self.owner_chat_id
-        await update.effective_message.reply_text(OWNER_HELP if owner else HELP)
+        await update.effective_message.reply_text(self._help(update.effective_chat.id))
 
     async def users(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Только владельцу: список пользователей с кнопками блокировки."""
@@ -59,15 +59,19 @@ class Access:
             await query.answer()
             return
         action, chat_id = query.data.split(':')
-        status = UserStatus.BLOCKED if action == 'block' else UserStatus.ACTIVE
+        status, done = USER_ACTIONS[action]
         self.storage.set_user_status(int(chat_id), status)
-        log.info('/users: пользователь %s', 'заблокирован' if status is UserStatus.BLOCKED else 'разблокирован')
-        await query.answer('Заблокирован' if status is UserStatus.BLOCKED else 'Разблокирован')
+        log.info('/users: пользователь %s', done.lower())
+        await query.answer(done)
         users = self.storage.users()
         text, keyboard = format_users(users), users_keyboard(users)
         # Без изменений не правим: Telegram ответил бы ошибкой «message is not modified»
         if (text, keyboard) != (query.message.text, query.message.reply_markup):
             await query.edit_message_text(text, reply_markup=keyboard)
+
+    def recipients(self) -> list[int]:
+        """Кому сейчас идут уведомления: владелец и активные пользователи — те же, кого пускает can_use_bot."""
+        return [self.owner_chat_id, *self.storage.active_users()]
 
     async def can_use_bot(self, update: Update) -> bool:
         """Пускает владельца и активных пользователей; остальным отвечает, почему нет. В журнал — без ID и имён."""
@@ -84,6 +88,9 @@ class Access:
             log.info('Сообщение до /start')
             await update.effective_message.reply_text(START_FIRST)
         return False
+
+    def _help(self, chat_id: int) -> str:
+        return OWNER_HELP if chat_id == self.owner_chat_id else HELP
 
 
 def users_keyboard(users: list[User]) -> InlineKeyboardMarkup | None:

@@ -36,11 +36,10 @@ def telegram_request(pool_size: int) -> HTTPXRequest:
 class CourtsBot:
     def __init__(self, service: CourtService, storage: Storage, owner_chat_id: int) -> None:
         self.storage = storage  # только из потока event loop: соединение sqlite3 привязано к потоку
-        self.owner_chat_id = owner_chat_id
         api = ApiQueue()  # одна на всех: проверки дня и месяца не идут к API одновременно
         self.access = Access(service, storage, owner_chat_id)
         self.day_checks = DayChecks(service, storage, self.access, api)
-        self.watch = MonthWatch(service, storage, self.access, api, owner_chat_id)
+        self.watch = MonthWatch(service, storage, self.access, api)
 
     def application(self, token: str) -> Application:
         app = (
@@ -58,7 +57,9 @@ class CourtsBot:
         app.add_handler(CommandHandler('status', self.watch.status, filters=new))
         app.add_handler(CommandHandler('start', self.access.start, filters=new))
         # Не владельцу /users — как любое другое сообщение: справка
-        app.add_handler(CommandHandler('users', self.access.users, filters=new & filters.Chat(self.owner_chat_id)))
+        app.add_handler(
+            CommandHandler('users', self.access.users, filters=new & filters.Chat(self.access.owner_chat_id))
+        )
         app.add_handler(CallbackQueryHandler(self.access.user_button, pattern=USER_BUTTON))
         app.add_handler(MessageHandler(new, self.access.help))  # /help и любое другое сообщение
         app.add_error_handler(self.on_error)

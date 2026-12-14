@@ -6,31 +6,33 @@ from tennis_booking.bot_messages import (
     TELEGRAM_LIMIT,
     WatchAttempt,
     format_day,
+    format_month_open,
     format_status,
     format_users,
     last_bookable_day,
     parse_day,
     split_message,
 )
-from tennis_booking.models import Club, Court, Service, Slot
+from tennis_booking.models import Club, MonthCheck
 from tennis_booking.storage import User, UserStatus
+from tests.bot.helpers import DAY, HARD, JANUARY, slot
 
 TODAY = date(2026, 12, 7)
-DAY = date(2026, 12, 12)
-JANUARY = date(2027, 1, 1)
 CLAY = Club(id='clay', title='КРЫТЫЕ КОРТЫ ГРУНТ')
-HARD = Club(id='hard', title='КРЫТЫЕ КОРТЫ ХАРД')
 
 
-def slot(club: Club, court_title: str, hour: int, price: int = 3400) -> Slot:
-    service = Service(id=f'{club.id}-small', title='до N человек', price=price)
-    court = Court(club=club, id=court_title, title=court_title, service=service)
-    return Slot(court=court, starts_at=datetime(DAY.year, DAY.month, DAY.day, hour), length_min=60, price=price)
-
-
-@pytest.mark.parametrize('arg', ['2026-12-12', '2026-12-12.', '«2026-12-12»', '"2026-12-12",'])
-def test_parse_day(arg):
-    assert parse_day([arg], today=TODAY) == DAY
+@pytest.mark.parametrize(
+    ('arg', 'day'),
+    [
+        ('2026-12-12', DAY),
+        ('2026-12-12.', DAY),
+        ('«2026-12-12»', DAY),
+        ('"2026-12-12",', DAY),
+        ('2027-01-31', date(2027, 1, 31)),  # последний день следующего месяца
+    ],
+)
+def test_parse_day(arg, day):
+    assert parse_day([arg], today=TODAY) == day
 
 
 @pytest.mark.parametrize(
@@ -45,10 +47,6 @@ def test_parse_day(arg):
 def test_parse_day_rejects_bad_input(args, error):
     with pytest.raises(ValueError, match=error):
         parse_day(args, today=TODAY)
-
-
-def test_parse_day_accepts_the_last_day_of_next_month():
-    assert parse_day(['2027-01-31'], today=TODAY) == date(2027, 1, 31)
 
 
 @pytest.mark.parametrize(
@@ -83,6 +81,16 @@ def test_format_day_groups_slots_by_club():
 
 def test_format_day_without_slots_does_not_claim_the_reason():
     assert format_day(DAY, []) == '12.12 (сб): свободных кортов нет — всё занято или запись ещё не открыта.'
+
+
+def test_format_month_open():
+    first_slot = slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))
+
+    assert format_month_open(MonthCheck(month=JANUARY, first_slot=first_slot)) == (
+        'Открылась запись на 01.2027.\n'
+        'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽ (до N человек)\n'
+        'Все слоты на этот день: /courts 2027-01-03'
+    )
 
 
 def test_split_message_keeps_lines_and_limit():

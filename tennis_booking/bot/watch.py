@@ -11,10 +11,10 @@ from telegram.ext import ContextTypes
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot_messages import WatchAttempt, format_month_open, format_status
-from tennis_booking.court_service import CourtService
+from tennis_booking.court_service import CourtService, next_month
 from tennis_booking.models import MonthCheck
 from tennis_booking.responses import ApiError
-from tennis_booking.storage import Storage, UserStatus
+from tennis_booking.storage import Storage
 
 WATCH_INTERVAL = timedelta(hours=1)  # проверка закрытого месяца — 80 запросов, около минуты
 
@@ -22,14 +22,11 @@ log = logging.getLogger(__name__)
 
 
 class MonthWatch:
-    def __init__(
-        self, service: CourtService, storage: Storage, access: Access, api: ApiQueue, owner_chat_id: int
-    ) -> None:
+    def __init__(self, service: CourtService, storage: Storage, access: Access, api: ApiQueue) -> None:
         self.service = service
         self.storage = storage
         self.access = access
         self.api = api
-        self.owner_chat_id = owner_chat_id
         self.last_watch: WatchAttempt | None = None
 
     async def status(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -52,8 +49,7 @@ class MonthWatch:
             result = await self._check_month(month)
             if not (result and result.is_open):
                 return
-            recipients = [self.owner_chat_id, *self.storage.active_users()]
-            self.storage.mark_notified(month, self.service.now(), format_month_open(result), recipients)
+            self.storage.mark_notified(month, self.service.now(), format_month_open(result), self.access.recipients())
         await self._deliver(context.bot, month)
 
     async def _check_month(self, month: date) -> MonthCheck | None:
@@ -80,6 +76,7 @@ class MonthWatch:
 
     async def _deliver(self, bot: Bot, month: date) -> None:
         """Отправляет неушедшие уведомления о `month`. Сбой у одного получателя не мешает остальным."""
+        label = f'{month:%Y-%m}'
         deliveries = self.storage.undelivered(month)
         sent = 0
         for delivery in deliveries:
@@ -87,16 +84,16 @@ class MonthWatch:
                 await bot.send_message(delivery.chat_id, delivery.message)
                 sent += 1
             except Forbidden:  # получатель заблокировал бота — повтор не поможет
-                log.info('Уведомление о %s: получатель заблокировал бота', f'{month:%Y-%m}')
-                self.storage.set_user_status(delivery.chat_id, UserStatus.LEFT)
+                log.info('Уведомление о %s: получатель заблокировал бота', label)
+                self.storage.mark_left(delivery.chat_id)
             except TelegramError as error:
-                log.warning('Уведомление о %s не ушло, повторю через час: %s', f'{month:%Y-%m}', error)
+                log.warning('Уведомление о %s не ушло, повторю через час: %s', label, error)
                 continue
             self.storage.mark_delivered(month, delivery.chat_id)
         if deliveries:
-            log.info('Уведомление о %s: отправлено %d из %d', f'{month:%Y-%m}', sent, len(deliveries))
+            log.info('Уведомление о %s: отправлено %d из %d', label, sent, len(deliveries))
 
 
 def month_to_watch(today: date) -> date:
     """Первое число следующего месяца. Следим с 1-го числа: январь 2027 открыли 11.12, а не в 20-х, как ждали."""
-    return (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return next_month(today)

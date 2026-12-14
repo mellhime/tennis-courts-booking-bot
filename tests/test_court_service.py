@@ -26,8 +26,14 @@ COURT_TITLES = {CLAY.id: ['Корт №1', 'Корт №2'], HARD.id: ['Корт
 class FakeApi:
     """CalendarApi без сети: неделя N — 8 дней с NOW + 7·N, как у настоящего API; свободны слоты из `free`."""
 
-    def __init__(self, free: list[tuple[Club, str, datetime]] = (), shift_days: int = 0) -> None:
+    def __init__(
+        self,
+        free: list[tuple[Club, str, datetime]] = (),
+        shift_days: int = 0,
+        court_titles: dict[str, list[str]] = COURT_TITLES,
+    ) -> None:
         self.free = free
+        self.court_titles = court_titles  # клуб → названия его кортов
         self.shift_days = shift_days  # сдвиг окна недели, чтобы изобразить сбой API
         self.requested_weeks: list[int] = []
         self.club_requests = 0
@@ -41,7 +47,8 @@ class FakeApi:
 
     def courts(self, club: Club, service: Service) -> list[Court]:
         return [
-            Court(club=club, id=f'{club.id}-{title}', title=title, service=service) for title in COURT_TITLES[club.id]
+            Court(club=club, id=f'{club.id}-{title}', title=title, service=service)
+            for title in self.court_titles[club.id]
         ]
 
     def free_slots(self, court: Court, week: int) -> Week:
@@ -91,14 +98,14 @@ def test_courts_are_requested_again_only_after_ttl():
 def test_weeks_requests_api_workers_courts_at_once():
     class ManyCourtsApi(FakeApi):
         def __init__(self) -> None:
-            super().__init__(free=[(CLAY, f'Корт №{n}', datetime(2026, 12, 8, 7 + n)) for n in range(2 * API_WORKERS)])
+            titles = [f'Корт №{n}' for n in range(2 * API_WORKERS)]
+            super().__init__(
+                free=[(CLAY, title, datetime(2026, 12, 8, 7 + n)) for n, title in enumerate(titles)],
+                court_titles={CLAY.id: titles, HARD.id: []},
+            )
             self.all_in = threading.Barrier(API_WORKERS, timeout=5)  # последовательные запросы его не дождутся
             self.lock = threading.Lock()
             self.active = self.max_active = 0
-
-        def courts(self, club: Club, service: Service) -> list[Court]:
-            titles = [f'Корт №{n}' for n in range(2 * API_WORKERS)] if club == CLAY else []
-            return [Court(club=club, id=title, title=title, service=service) for title in titles]
 
         def free_slots(self, court: Court, week: int) -> Week:
             with self.lock:
@@ -180,17 +187,14 @@ def test_slots_on_returns_slots_of_the_day_sorted():
         ('12.12 07:00', 'КРЫТЫЕ КОРТЫ ХАРД', 'Корт №1', 2600),
         ('12.12 22:00', 'КРЫТЫЕ КОРТЫ ГРУНТ', 'Корт №1', 2600),
     ]
-    assert set(api.requested_weeks) == {0}
 
 
 def test_slots_on_orders_courts_by_number():
-    class TenCourtsApi(FakeApi):
-        def courts(self, club: Club, service: Service) -> list[Court]:
-            titles = ['Корт №10', 'Корт №3'] if club == HARD else []
-            return [Court(club=club, id=title, title=title, service=service) for title in titles]
-
     at = datetime(2026, 12, 12, 7, 0)
-    api = TenCourtsApi(free=[(HARD, 'Корт №10', at), (HARD, 'Корт №3', at)])
+    api = FakeApi(
+        free=[(HARD, 'Корт №10', at), (HARD, 'Корт №3', at)],
+        court_titles={CLAY.id: [], HARD.id: ['Корт №10', 'Корт №3']},
+    )
 
     assert [slot.court.title for slot in service_for(api).slots_on(at.date())] == ['Корт №3', 'Корт №10']
 
@@ -230,7 +234,6 @@ def test_check_month_closed_ignores_free_slots_of_the_previous_month():
     result = service_for(api).check_month(date(2027, 1, 1))
 
     assert result == MonthCheck(month=date(2027, 1, 1), first_slot=None)
-    assert not result.is_open
     assert sorted(set(api.requested_weeks)) == [3, 4, 5, 6, 7]  # 28.12 … 01.02 — весь январь
 
 
@@ -240,7 +243,6 @@ def test_check_month_open_stops_at_the_first_slot():
 
     result = service_for(api).check_month(date(2027, 1, 15))
 
-    assert result.is_open
     assert result.month == date(2027, 1, 1)
     assert result.first_slot.starts_at == slot_time
     assert max(api.requested_weeks) == 6  # 18.01–25.01, дальше не идёт

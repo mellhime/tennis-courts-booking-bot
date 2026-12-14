@@ -83,20 +83,21 @@ def telegram_update(
 ) -> Update:
     entities = [MessageEntity(MessageEntity.BOT_COMMAND, 0, len(text.split()[0]))] if text.startswith('/') else None
     message = Message(1, NOW, TelegramChat(chat_id, chat_type), text=text, entities=entities)
+    message.set_bot(SimpleNamespace(username='courts_bot'))  # без getMe
     return Update(1, edited_message=message) if edited else Update(1, message=message)
 
 
-def handled(app, update: Update) -> bool:
-    update.effective_message.set_bot(SimpleNamespace(username='courts_bot'))  # без getMe
-    return any(handler.check_update(update) for handler in app.handlers[0])
+def callbacks(app, update: Update) -> list:
+    """Обработчики, которые возьмут `update`, в порядке проверки; сработает первый."""
+    return [handler.callback for handler in app.handlers[0] if handler.check_update(update)]
 
 
 @pytest.mark.parametrize('text', ['/start', '/courts 2026-12-12', '/status', '/help', 'привет'])
 def test_edited_message_is_ignored(make_bot, text):
     app = make_bot().application('1:test')
 
-    assert handled(app, telegram_update(text, edited=False))
-    assert not handled(app, telegram_update(text, edited=True))
+    assert callbacks(app, telegram_update(text, edited=False))
+    assert not callbacks(app, telegram_update(text, edited=True))
 
 
 @pytest.mark.parametrize(
@@ -111,13 +112,10 @@ def test_edited_message_is_ignored(make_bot, text):
 )
 def test_message_goes_to_its_handler(make_bot, text, chat_id, callback):
     bot = make_bot()
-    app = bot.application('1:test')
-    update = telegram_update(text, chat_id=chat_id)
-    update.effective_message.set_bot(SimpleNamespace(username='courts_bot'))
 
-    first = next(handler for handler in app.handlers[0] if handler.check_update(update))
+    first = callbacks(bot.application('1:test'), telegram_update(text, chat_id=chat_id))[0]
 
-    assert first.callback == attrgetter(callback)(bot)
+    assert first == attrgetter(callback)(bot)
 
 
 @pytest.mark.parametrize(('data', 'expected'), [('block:1001', True), ('unblock:-5', True), ('block:x', False)])
@@ -127,15 +125,13 @@ def test_users_buttons_go_to_their_handler(make_bot, data, expected):
     query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
     update = Update(1, callback_query=query)
 
-    assert [handler.callback for handler in app.handlers[0] if handler.check_update(update)] == (
-        [bot.access.user_button] if expected else []
-    )
+    assert callbacks(app, update) == ([bot.access.user_button] if expected else [])
 
 
 def test_messages_outside_private_chats_are_ignored(make_bot):
     app = make_bot().application('1:test')
 
-    assert not handled(app, telegram_update('/courts 2026-12-12', chat_type=TelegramChat.GROUP))
+    assert not callbacks(app, telegram_update('/courts 2026-12-12', chat_type=TelegramChat.GROUP))
 
 
 def test_telegram_request_retries_broken_tls_handshake(monkeypatch):

@@ -4,6 +4,7 @@ import string
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from tennis_booking.court_service import next_month
 from tennis_booking.models import MonthCheck, Slot
 from tennis_booking.storage import User, UserStatus
 
@@ -56,8 +57,7 @@ def parse_day(args: list[str], today: date) -> date:
 
 def last_bookable_day(today: date) -> date:
     """Последний день следующего месяца: запись открывают на месяц вперёд."""
-    month_after_next = (today.replace(day=1) + timedelta(days=62)).replace(day=1)  # два месяца — от 59 до 62 дней
-    return month_after_next - timedelta(days=1)
+    return next_month(next_month(today)) - timedelta(days=1)
 
 
 def format_month_open(result: MonthCheck) -> str:

@@ -120,6 +120,15 @@ class Storage:
         with self._db:
             self._db.execute('UPDATE users SET status = ? WHERE chat_id = ?', (status, chat_id))
 
+    def mark_left(self, chat_id: int) -> None:
+        """Пользователь заблокировал бота. Только активный становится LEFT: заблокированный владельцем по /start не
+        вернётся."""
+        with self._db:
+            self._db.execute(
+                'UPDATE users SET status = ? WHERE chat_id = ? AND status = ?',
+                (UserStatus.LEFT, chat_id, UserStatus.ACTIVE),
+            )
+
     def users(self) -> list[User]:
         """Все пользователи в порядке прихода."""
         rows = self._db.execute('SELECT chat_id, name, status, joined_at FROM users ORDER BY joined_at, chat_id')
