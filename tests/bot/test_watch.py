@@ -118,6 +118,18 @@ def test_recipient_who_blocked_the_bot_leaves_and_is_not_retried(make_bot, stora
     assert storage.user_status(USER) is UserStatus.LEFT
 
 
+def test_unsent_notification_is_not_retried_after_blocking(make_bot, storage):
+    [user] = add_users(storage, UserStatus.ACTIVE)
+    bot = make_bot(FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT))
+    asyncio.run(bot.watch.watch_next_month(Recipients(errors={user: [TimedOut()]}).context))  # ждёт повтора через час
+
+    storage.set_user_status(user, UserStatus.BLOCKED)
+    retry = Recipients()
+    asyncio.run(bot.watch.watch_next_month(retry.context))
+
+    assert retry.received == []
+
+
 def test_unexpected_watch_error_is_reported_by_status(make_bot, storage):
     bot = make_bot(FakeService(now=WATCH_DAY, error=ValueError('Expecting value: line 1 column 1 (char 0)')))
 

@@ -116,9 +116,14 @@ class Storage:
             )
 
     def set_user_status(self, chat_id: int, status: UserStatus) -> None:
-        """Меняет статус пользователя; чат не из users (владелец) — ничего не делает."""
+        """Меняет статус пользователя; чат не из users (владелец) — ничего не делает.
+
+        Заблокированному не уходят и уже поставленные уведомления; разблокировка их не возвращает.
+        """
         with self._db:
             self._db.execute('UPDATE users SET status = ? WHERE chat_id = ?', (status, chat_id))
+            if status is UserStatus.BLOCKED:
+                self._db.execute('DELETE FROM deliveries WHERE chat_id = ?', (chat_id,))
 
     def mark_left(self, chat_id: int) -> None:
         """Пользователь заблокировал бота. Только активный становится LEFT: заблокированный владельцем по /start не

@@ -156,6 +156,39 @@ def test_courts_of_a_user_who_blocked_the_bot_is_dropped(make_bot, storage, stat
     assert storage.user_status(user) is after
 
 
+def test_user_blocked_during_courts_gets_no_answer(make_bot, storage, caplog):
+    caplog.set_level(logging.INFO, logger='tennis_booking')
+    [user] = add_users(storage, UserStatus.ACTIVE)
+    service = FakeService(slots=[slot(HARD, 'Корт №1', 7)])
+    chat, call = request(make_bot(service).day_checks.courts, user, ['2026-12-12'])
+    send_message = chat.bot.send_message.side_effect
+
+    async def block_after_intro(chat_id: int, text: str) -> None:  # владелец нажал «Заблокировать», пока шла проверка
+        await send_message(chat_id, text)
+        storage.set_user_status(user, UserStatus.BLOCKED)
+
+    chat.bot.send_message.side_effect = block_after_intro
+    asyncio.run(call)
+
+    assert service.days == [DAY]
+    assert chat.texts == ['Проверяю 12.12 (сб), это до полуминуты…']
+    assert storage.pending() == []
+    assert caplog.records[-1].getMessage().endswith('у пользователя больше нет доступа, ответ не отправляю')
+
+
+@pytest.mark.parametrize('day', [DAY, date(2026, 12, 6)])  # повтор и сообщение о прошедшей дате
+def test_restart_drops_interrupted_check_of_a_blocked_user_silently(make_bot, storage, day):
+    [user] = add_users(storage, UserStatus.BLOCKED)
+    storage.add_pending(user, day)
+    service = FakeService()
+
+    replies = run_job(make_bot(service).day_checks.resume_pending, data=storage.pending())  # в чат владельца
+
+    assert replies == []
+    assert service.days == []
+    assert storage.pending() == []
+
+
 def run_together(*calls) -> None:
     async def together() -> None:
         await asyncio.gather(*calls)

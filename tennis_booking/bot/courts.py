@@ -64,6 +64,10 @@ class DayChecks:
                 log.error('Повтор проверки после старта не удался', exc_info=result)
 
     async def _resume(self, bot: Bot, check: PendingCheck, today: date) -> None:
+        if not self.access.allowed(check.chat_id):  # заблокирован, пока бот стоял: ему ничего не пишем
+            log.info('/courts %s: прервана, у пользователя больше нет доступа', check.day)
+            self.storage.remove_pending(check)
+            return
         if check.day >= today:
             log.info('/courts %s: прервана, повторяю', check.day)
             await self._check_day(bot, check, f'Бот перезапускался, повторяю проверку на {day_title(check.day)}…')
@@ -75,7 +79,8 @@ class DayChecks:
         self.storage.remove_pending(check)
 
     async def _check_day(self, bot: Bot, check: PendingCheck, intro: str) -> None:
-        """Проверяет день и отвечает в чат. Запись о проверке удаляется, когда пользователь получил хоть какой-то ответ.
+        """Проверяет день и отвечает в чат. Запись о проверке удаляется, когда пользователь получил хоть какой-то ответ
+        или ответ ему больше не нужен: доступ закрыли или он заблокировал бота.
 
         Не в finally: при остановке бота (CancelledError) и если не ушло даже FAILED, запись остаётся и проверка
         повторится после старта. FAILED шлём здесь, а не в on_error: у повтора после старта нет update. Сбой отправки
@@ -103,11 +108,15 @@ class DayChecks:
             slots = await self.api.call(self.service.slots_on, check.day)
         except (ApiError, OSError) as error:
             log.warning('/courts %s: ошибка за %.0f с: %s', check.day, time.monotonic() - started, error)
-            await bot.send_message(check.chat_id, f'Не удалось получить расписание: {error}\nПопробуй позже.')
+            texts = [f'Не удалось получить расписание: {error}\nПопробуй позже.']
         except ValueError as error:  # дата прошла, пока проверка ждала очереди к API
             log.info('/courts %s: %s', check.day, error)
-            await bot.send_message(check.chat_id, str(error))
+            texts = [str(error)]
         else:
             log.info('/courts %s: %d слотов за %.0f с', check.day, len(slots), time.monotonic() - started)
-            for chunk in split_message(format_day(check.day, slots)):
-                await bot.send_message(check.chat_id, chunk)
+            texts = split_message(format_day(check.day, slots))
+        if not self.access.allowed(check.chat_id):  # владелец заблокировал, пока шла проверка
+            log.info('/courts %s: у пользователя больше нет доступа, ответ не отправляю', check.day)
+            return
+        for text in texts:
+            await bot.send_message(check.chat_id, text)

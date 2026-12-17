@@ -90,6 +90,16 @@ def test_only_active_user_leaves(storage):
     assert storage.user_status(blocked) is UserStatus.BLOCKED  # иначе /start вернул бы ему доступ
 
 
+def test_blocking_drops_undelivered_notification_of_that_user_only(storage):
+    [blocked, other] = add_users(storage, UserStatus.ACTIVE, UserStatus.ACTIVE)
+    storage.mark_notified(JANUARY, NOTIFIED, MESSAGE, [OWNER, blocked, other])
+
+    storage.set_user_status(blocked, UserStatus.BLOCKED)
+    storage.set_user_status(blocked, UserStatus.ACTIVE)  # разблокировка уведомление не возвращает
+
+    assert [delivery.chat_id for delivery in storage.undelivered(JANUARY)] == [OWNER, other]
+
+
 def test_status_of_unknown_chat_is_not_set(storage):
     storage.set_user_status(OWNER, UserStatus.LEFT)
 

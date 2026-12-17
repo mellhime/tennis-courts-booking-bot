@@ -70,17 +70,20 @@ class Access:
             await query.edit_message_text(text, reply_markup=keyboard)
 
     def recipients(self) -> list[int]:
-        """Кому сейчас идут уведомления: владелец и активные пользователи — те же, кого пускает can_use_bot."""
+        """Кому сейчас идут уведомления: владелец и активные пользователи — те же, кого пускает allowed."""
         return [self.owner_chat_id, *self.storage.active_users()]
 
+    def allowed(self, chat_id: int) -> bool:
+        """Владелец и активные пользователи. Проверка и перед командой, и перед ответом: доступ могли закрыть, пока
+        шла проверка."""
+        return chat_id == self.owner_chat_id or self.storage.user_status(chat_id) is UserStatus.ACTIVE
+
     async def can_use_bot(self, update: Update) -> bool:
-        """Пускает владельца и активных пользователей; остальным отвечает, почему нет. В журнал — без ID и имён."""
+        """Пускает тех, кого пускает allowed; остальным отвечает, почему нет. В журнал — без ID и имён."""
         chat_id = update.effective_chat.id
-        if chat_id == self.owner_chat_id:
+        if self.allowed(chat_id):
             return True
         status = self.storage.user_status(chat_id)
-        if status is UserStatus.ACTIVE:
-            return True
         if status is UserStatus.BLOCKED:
             log.info('Отказ заблокированному пользователю')
             await update.effective_message.reply_text(DENIED)
