@@ -4,83 +4,103 @@ import pytest
 
 from tennis_booking.bot_messages import (
     TELEGRAM_LIMIT,
+    VenueDay,
     WatchAttempt,
     format_day,
     format_month_open,
     format_status,
     format_users,
-    last_bookable_day,
-    parse_day,
+    parse_courts,
     split_message,
 )
-from tennis_booking.models import Club, MonthCheck
+from tennis_booking.models import Club, MonthCheck, Venue
 from tennis_booking.storage import User, UserStatus
-from tests.bot.helpers import DAY, HARD, JANUARY, slot
+from tests.bot.helpers import DAY, HARD, JANUARY, STADIUM, slot
 
 TODAY = date(2026, 12, 7)
 CLAY = Club(id='clay', title='КРЫТЫЕ КОРТЫ ГРУНТ')
 
 
 @pytest.mark.parametrize(
-    ('arg', 'day'),
+    ('args', 'venue', 'day'),
     [
-        ('2026-12-12', DAY),
-        ('2026-12-12.', DAY),
-        ('«2026-12-12»', DAY),
-        ('"2026-12-12",', DAY),
-        ('2027-01-31', date(2027, 1, 31)),  # последний день следующего месяца
+        (['2026-12-12'], None, DAY),
+        (['2026-12-12.'], None, DAY),
+        (['«2026-12-12»'], None, DAY),
+        (['"2026-12-12",'], None, DAY),
+        (['2027-01-31'], None, date(2027, 1, 31)),  # последний день следующего месяца
+        (['spartak', '2026-12-12'], Venue.SPARTAK, DAY),
+        (['Lunda', '2026-12-12'], Venue.LUNDA, DAY),
+        (['2027-03-01'], None, date(2027, 3, 1)),  # открыта ли запись, решает клуб
     ],
 )
-def test_parse_day(arg, day):
-    assert parse_day([arg], today=TODAY) == day
+def test_parse_courts(args, venue, day):
+    assert parse_courts(args, today=TODAY) == (venue, day)
 
 
 @pytest.mark.parametrize(
     ('args', 'error'),
     [
         ([], 'Укажи дату'),
+        (['lunda', '2026-12-12', 'вечер'], 'Укажи дату'),
         (['12.12'], 'Не понял дату «12.12»'),
+        (['luna', '2026-12-12'], 'Не знаю клуб «luna». Клубы: spartak, lunda.'),
         (['2026-12-06'], '06.12.2026 уже прошло'),
-        (['2027-02-01'], 'Дальше 31.01.2027 запись не открывается.'),
     ],
 )
-def test_parse_day_rejects_bad_input(args, error):
+def test_parse_courts_rejects_bad_input(args, error):
     with pytest.raises(ValueError, match=error):
-        parse_day(args, today=TODAY)
+        parse_courts(args, today=TODAY)
 
 
-@pytest.mark.parametrize(
-    ('today', 'last'),
-    [
-        (date(2026, 12, 1), date(2027, 1, 31)),
-        (date(2026, 12, 31), date(2027, 1, 31)),
-        (date(2027, 1, 31), date(2027, 2, 28)),
-        (date(2028, 1, 15), date(2028, 2, 29)),
-        (date(2027, 7, 1), date(2027, 8, 31)),
-        (date(2027, 11, 30), date(2027, 12, 31)),
-    ],
-)
-def test_last_bookable_day(today, last):
-    assert last_bookable_day(today) == last
+def test_format_day_has_a_section_per_venue_with_slots_by_club():
+    spartak = [slot(CLAY, 'Корт №2', 7, 3600), slot(HARD, 'Корт №1', 7), slot(CLAY, 'Корт №1', 22, 2900)]
+    lunda = [slot(STADIUM, 'Крытые парные корты', 8, 2500)]
 
-
-def test_format_day_groups_slots_by_club():
-    slots = [slot(CLAY, 'Корт №2', 7, 3600), slot(HARD, 'Корт №1', 7), slot(CLAY, 'Корт №1', 22, 2900)]
-
-    assert format_day(DAY, slots) == (
-        '12.12 (сб), свободных слотов: 3\n'
+    assert format_day(DAY, [VenueDay(Venue.SPARTAK, spartak), VenueDay(Venue.LUNDA, lunda)]) == (
+        '12.12 (сб)\n'
+        '\n'
+        'Спартак, свободных слотов: 3\n'
         '\n'
         'КРЫТЫЕ КОРТЫ ГРУНТ · до N человек\n'
         '07:00  Корт №2 — 3600₽\n'
         '22:00  Корт №1 — 2900₽\n'
         '\n'
         'КРЫТЫЕ КОРТЫ ХАРД · до N человек\n'
-        '07:00  Корт №1 — 3400₽'
+        '07:00  Корт №1 — 3400₽\n'
+        '\n'
+        'Lunda, свободных слотов: 1\n'
+        '\n'
+        'Стадион «Связист» · до N человек\n'
+        '08:00  Крытые парные корты — 2500₽'
     )
 
 
 def test_format_day_without_slots_does_not_claim_the_reason():
-    assert format_day(DAY, []) == '12.12 (сб): свободных кортов нет — всё занято или запись ещё не открыта.'
+    assert format_day(DAY, [VenueDay(Venue.LUNDA, [])]) == (
+        '12.12 (сб)\n\nLunda: свободных кортов нет — всё занято или запись ещё не открыта.'
+    )
+
+
+def test_format_day_says_after_which_day_booking_is_not_open():
+    venues = [
+        VenueDay(Venue.SPARTAK, [slot(HARD, 'Корт №1', 7)]),
+        VenueDay(Venue.LUNDA, [], closed_after=date(2026, 12, 31)),
+    ]
+
+    assert format_day(DAY, venues).endswith('\n\nLunda: запись пока не открыта дальше 31.12.2026.')
+
+
+def test_format_day_shows_the_venue_that_failed_next_to_the_other():
+    venues = [VenueDay(Venue.SPARTAK, []), VenueDay(Venue.LUNDA, [], error='Lunda ответила HTTP 400')]
+
+    assert format_day(DAY, venues) == (
+        '12.12 (сб)\n'
+        '\n'
+        'Спартак: свободных кортов нет — всё занято или запись ещё не открыта.\n'
+        '\n'
+        'Lunda: не удалось получить расписание (Lunda ответила HTTP 400), попробуй позже.'
+    )
 
 
 def test_format_month_open():
@@ -89,7 +109,7 @@ def test_format_month_open():
     assert format_month_open(MonthCheck(month=JANUARY, first_slot=first_slot)) == (
         'Открылась запись на 01.2027.\n'
         'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽ (до N человек)\n'
-        'Все слоты на этот день: /courts 2027-01-03'
+        'Все слоты на этот день: /courts spartak 2027-01-03'
     )
 
 

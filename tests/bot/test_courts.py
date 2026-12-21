@@ -7,25 +7,57 @@ from unittest.mock import AsyncMock
 import pytest
 from telegram.error import Forbidden, TimedOut
 
-from tennis_booking.bot_messages import FAILED, format_day
-from tennis_booking.responses import ApiError
+from tennis_booking.bot_messages import FAILED, INTERNAL_ERROR, VenueDay, format_day
+from tennis_booking.models import Venue
+from tennis_booking.sources import ApiError, NotOpenYet
 from tennis_booking.storage import UserStatus
-from tests.bot.helpers import DAY, HARD, NOW, OWNER, USER, FakeService, add_users, request, run_job, send, slot
+from tests.bot.helpers import (
+    DAY,
+    HARD,
+    NOW,
+    OWNER,
+    STADIUM,
+    USER,
+    FakeService,
+    add_users,
+    any_club_answer,
+    request,
+    run_job,
+    send,
+    slot,
+)
 
 
-def test_courts_replies_with_free_slots(make_bot, storage, caplog):
+def test_courts_replies_with_free_slots_of_every_club(make_bot, storage, caplog):
     caplog.set_level(logging.INFO, logger='tennis_booking')
     service = FakeService(slots=[slot(HARD, 'Корт №1', 7)])
+    lunda = FakeService(slots=[slot(STADIUM, 'Крытые парные корты', 8), slot(STADIUM, 'Крытые парные корты', 9)])
 
-    replies = send(make_bot(service).day_checks.courts, OWNER, ['2026-12-12'])
+    replies = send(make_bot(service, lunda).day_checks.courts, OWNER, ['2026-12-12'])
 
-    assert service.days == [DAY]
-    assert replies == ['Проверяю 12.12 (сб), это до полуминуты…', format_day(DAY, service.slots)]
+    assert service.days == lunda.days == [DAY]
+    assert replies == ['Проверяю 12.12 (сб), это до полуминуты…', any_club_answer(DAY, service.slots, lunda.slots)]
     assert storage.pending() == []
-    assert [r.getMessage().split(' за ')[0] for r in caplog.records] == [
-        '/courts 2026-12-12: проверяю',
-        '/courts 2026-12-12: 1 слотов',
+    assert sorted(r.getMessage().split(' за ')[0] for r in caplog.records) == [
+        '/courts lunda 2026-12-12: 2 слотов',
+        '/courts lunda 2026-12-12: проверяю',
+        '/courts spartak 2026-12-12: 1 слотов',
+        '/courts spartak 2026-12-12: проверяю',
     ]
+
+
+@pytest.mark.parametrize('venue', list(Venue))
+def test_courts_of_one_club_asks_only_it(make_bot, storage, venue):
+    sources = {Venue.SPARTAK: FakeService(slots=[slot(HARD, 'Корт №1', 7)]), Venue.LUNDA: FakeService()}
+
+    replies = send(
+        make_bot(sources[Venue.SPARTAK], sources[Venue.LUNDA]).day_checks.courts, OWNER, [venue, '2026-12-12']
+    )
+
+    assert {other: source.days for other, source in sources.items()} == {
+        other: [DAY] if other is venue else [] for other in Venue
+    }
+    assert replies[-1] == format_day(DAY, [VenueDay(venue, sources[venue].slots)])
 
 
 def test_courts_explains_bad_date_without_calling_api(make_bot, storage):
@@ -38,15 +70,28 @@ def test_courts_explains_bad_date_without_calling_api(make_bot, storage):
     assert storage.pending() == []
 
 
-def test_courts_reports_api_error(make_bot, storage, caplog):
+def test_courts_reports_api_error_of_one_club_next_to_the_other(make_bot, storage, caplog):
     service = FakeService(error=ApiError('1C: Сервер временно не доступен'))
+    lunda = FakeService(slots=[slot(STADIUM, 'Крытые парные корты', 8)])
 
-    replies = send(make_bot(service).day_checks.courts, OWNER, ['2026-12-12'])
+    replies = send(make_bot(service, lunda).day_checks.courts, OWNER, ['2026-12-12'])
 
-    assert replies[-1] == 'Не удалось получить расписание: 1C: Сервер временно не доступен\nПопробуй позже.'
+    assert replies[-1] == format_day(
+        DAY, [VenueDay(Venue.SPARTAK, [], error='1C: Сервер временно не доступен'), VenueDay(Venue.LUNDA, lunda.slots)]
+    )
     assert storage.pending() == []
     [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
     assert 'Сервер временно не доступен' in warning.getMessage()
+
+
+def test_courts_says_until_when_a_club_is_open(make_bot):
+    lunda = FakeService(error=NotOpenYet(date(2026, 12, 31)))
+
+    replies = send(make_bot(FakeService(), lunda).day_checks.courts, OWNER, ['2026-12-12'])
+
+    assert replies[-1] == format_day(
+        DAY, [VenueDay(Venue.SPARTAK, []), VenueDay(Venue.LUNDA, [], closed_after=date(2026, 12, 31))]
+    )
 
 
 def test_courts_explains_day_that_passed_while_waiting_for_api(make_bot, storage, caplog):
@@ -69,15 +114,24 @@ def test_check_interrupted_before_the_answer_stays_pending(make_bot, storage):
     assert (check.chat_id, check.day) == (OWNER, DAY)
 
 
-def test_unexpected_error_in_check_is_answered_and_not_pending(make_bot, storage, caplog):
-    bot = make_bot(FakeService(error=RuntimeError('сломалось внутри')))
+def test_unexpected_error_of_one_club_is_shown_next_to_the_other(make_bot, storage, caplog):
+    lunda = FakeService(slots=[slot(STADIUM, 'Крытые парные корты', 8)])
+    bot = make_bot(FakeService(error=RuntimeError('сломалось внутри')), lunda)
 
     replies = send(bot.day_checks.courts, OWNER, ['2026-12-12'])
 
-    assert replies == ['Проверяю 12.12 (сб), это до полуминуты…', FAILED]
+    assert replies[-1] == format_day(
+        DAY, [VenueDay(Venue.SPARTAK, [], error=INTERNAL_ERROR), VenueDay(Venue.LUNDA, lunda.slots)]
+    )
     assert storage.pending() == []
     [record] = caplog.records
     assert record.levelname == 'ERROR' and str(record.exc_info[1]) == 'сломалось внутри'
+
+
+def test_api_error_without_text_is_named_by_its_type(make_bot):
+    replies = send(make_bot(FakeService(error=TimeoutError())).day_checks.courts, OWNER, ['spartak', '2026-12-12'])
+
+    assert replies[-1] == format_day(DAY, [VenueDay(Venue.SPARTAK, [], error='TimeoutError')])
 
 
 def test_telegram_timeout_on_intro_is_answered_and_not_pending(make_bot, storage):
@@ -103,18 +157,28 @@ def test_check_without_any_answer_stays_pending(make_bot, storage, caplog):
 
 
 def test_restart_repeats_interrupted_check_and_answers(make_bot, storage):
-    storage.add_pending(OWNER, DAY)
+    storage.add_pending(OWNER, DAY, None)
     service = FakeService(slots=[slot(HARD, 'Корт №1', 7)])
 
     replies = run_job(make_bot(service).day_checks.resume_pending, data=storage.pending())
 
     assert service.days == [DAY]
-    assert replies == ['Бот перезапускался, повторяю проверку на 12.12 (сб)…', format_day(DAY, service.slots)]
+    assert replies == ['Бот перезапускался, повторяю проверку на 12.12 (сб)…', any_club_answer(DAY, service.slots)]
     assert storage.pending() == []
 
 
+def test_restart_repeats_interrupted_check_of_one_club_for_it_only(make_bot, storage):
+    storage.add_pending(OWNER, DAY, Venue.LUNDA)
+    service, lunda = FakeService(), FakeService()
+
+    replies = run_job(make_bot(service, lunda).day_checks.resume_pending, data=storage.pending())
+
+    assert (service.days, lunda.days) == ([], [DAY])
+    assert replies[-1] == format_day(DAY, [VenueDay(Venue.LUNDA, [])])
+
+
 def test_restart_drops_interrupted_check_for_a_past_day(make_bot, storage):
-    storage.add_pending(OWNER, date(2026, 12, 6))
+    storage.add_pending(OWNER, date(2026, 12, 6), None)
     service = FakeService()
 
     replies = run_job(make_bot(service).day_checks.resume_pending, data=storage.pending())
@@ -125,14 +189,14 @@ def test_restart_drops_interrupted_check_for_a_past_day(make_bot, storage):
 
 
 def test_restart_failure_of_one_check_does_not_stop_the_others(make_bot, storage, caplog):
-    past = storage.add_pending(OWNER, date(2026, 12, 6))
-    storage.add_pending(OWNER, DAY)
+    past = storage.add_pending(OWNER, date(2026, 12, 6), None)
+    storage.add_pending(OWNER, DAY, None)
 
     replies = run_job(
         make_bot().day_checks.resume_pending, failures=1, data=storage.pending()
     )  # не ушло сообщение о прошедшей дате
 
-    assert replies == ['Бот перезапускался, повторяю проверку на 12.12 (сб)…', format_day(DAY, [])]
+    assert replies == ['Бот перезапускался, повторяю проверку на 12.12 (сб)…', any_club_answer(DAY)]
     assert storage.pending() == [past]  # без ответа — повторим при следующем старте
     [record] = [r for r in caplog.records if r.levelname == 'ERROR']
     assert isinstance(record.exc_info[1], TimedOut)
@@ -147,7 +211,7 @@ def test_restart_failure_of_one_check_does_not_stop_the_others(make_bot, storage
 )
 def test_courts_of_a_user_who_blocked_the_bot_is_dropped(make_bot, storage, status, after):
     [user] = add_users(storage, status)
-    check = storage.add_pending(user, DAY)
+    check = storage.add_pending(user, DAY, None)
     blocked = SimpleNamespace(send_message=AsyncMock(side_effect=Forbidden('Forbidden: bot was blocked by the user')))
 
     asyncio.run(make_bot().day_checks._check_day(blocked, check, 'Проверяю 12.12 (сб)…'))
@@ -179,7 +243,7 @@ def test_user_blocked_during_courts_gets_no_answer(make_bot, storage, caplog):
 @pytest.mark.parametrize('day', [DAY, date(2026, 12, 6)])  # повтор и сообщение о прошедшей дате
 def test_restart_drops_interrupted_check_of_a_blocked_user_silently(make_bot, storage, day):
     [user] = add_users(storage, UserStatus.BLOCKED)
-    storage.add_pending(user, day)
+    storage.add_pending(user, day, None)
     service = FakeService()
 
     replies = run_job(make_bot(service).day_checks.resume_pending, data=storage.pending())  # в чат владельца
@@ -205,7 +269,7 @@ def test_second_courts_while_the_first_is_running_is_refused(make_bot, storage):
     run_together(first_call, second_call)
 
     assert service.days == [DAY]
-    assert first.texts[-1] == format_day(DAY, [])
+    assert first.texts[-1] == any_club_answer(DAY)
     assert second.texts == ['Ещё проверяю 12.12 (сб), дождись ответа.']
     assert storage.pending() == []
 
@@ -223,10 +287,7 @@ def test_checks_of_different_users_are_not_refused(make_bot, storage):
 
 
 def test_next_courts_is_accepted_after_a_failed_check(make_bot):
-    service = FakeService(error=RuntimeError('сломалось внутри'))
-    bot = make_bot(service)
-    assert send(bot.day_checks.courts, OWNER, ['2026-12-12'])[-1] == FAILED
+    bot = make_bot()
+    assert send(bot.day_checks.courts, OWNER, ['2026-12-12'], failures=1) == [FAILED]  # «Проверяю…» не ушло
 
-    service.error = None
-
-    assert send(bot.day_checks.courts, OWNER, ['2026-12-13'])[-1] == format_day(date(2026, 12, 13), [])
+    assert send(bot.day_checks.courts, OWNER, ['2026-12-13'])[-1] == any_club_answer(date(2026, 12, 13))

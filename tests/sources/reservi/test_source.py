@@ -3,9 +3,15 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from tennis_booking.court_service import API_WORKERS, COURTS_TTL, WEEKS_TTL, CourtService
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot, Week
-from tennis_booking.responses import ApiError
+from tennis_booking.sources import ApiError, NotOpenYet
+from tennis_booking.sources.reservi.source import (
+    API_WORKERS,
+    COURTS_TTL,
+    WEEKS_TTL,
+    ReserviSource,
+    last_bookable_day,
+)
 
 NOW = datetime(2026, 12, 7, 13, 0)  # понедельник
 CLAY = Club(id='clay', title='КРЫТЫЕ КОРТЫ ГРУНТ')
@@ -63,8 +69,8 @@ class FakeApi:
         return Week(first_day=first_day, last_day=last_day, slots=slots)
 
 
-def service_for(api: FakeApi) -> CourtService:
-    return CourtService(api, now=lambda: NOW)
+def service_for(api: FakeApi) -> ReserviSource:
+    return ReserviSource(api, now=lambda: NOW)
 
 
 def describe(slots: list[Slot]) -> list[tuple[str, str, str, int]]:
@@ -83,7 +89,7 @@ def test_courts_use_cheapest_tariff_in_every_club():  # у харда первы
 def test_courts_are_requested_again_only_after_ttl():
     api = FakeApi()
     clock = [NOW]
-    service = CourtService(api, now=lambda: clock[0])
+    service = ReserviSource(api, now=lambda: clock[0])
 
     service.courts()
     clock[0] = NOW + COURTS_TTL - timedelta(minutes=1)
@@ -128,7 +134,7 @@ def test_weeks_requests_api_workers_courts_at_once():
 def test_week_is_requested_again_only_after_ttl():
     api = FakeApi()
     clock = [NOW]
-    service = CourtService(api, now=lambda: clock[0])
+    service = ReserviSource(api, now=lambda: clock[0])
 
     service.slots_on(date(2026, 12, 8))
     clock[0] = NOW + WEEKS_TTL - timedelta(seconds=1)
@@ -143,7 +149,7 @@ def test_week_is_requested_again_only_after_ttl():
 def test_week_cache_does_not_outlive_the_day():
     api = FakeApi()
     clock = [datetime(2026, 12, 7, 23, 58)]
-    service = CourtService(api, now=lambda: clock[0])
+    service = ReserviSource(api, now=lambda: clock[0])
 
     service.weeks(0)
     clock[0] = datetime(2026, 12, 8, 0, 1)  # меньше WEEKS_TTL, но неделя 0 — уже с 08.12
@@ -220,6 +226,31 @@ def test_slots_on_requests_the_week_containing_the_day():
 def test_slots_on_rejects_past_day():
     with pytest.raises(ValueError, match='уже прошло'):
         service_for(FakeApi()).slots_on(date(2026, 12, 6))
+
+
+def test_slots_on_after_next_month_is_not_open_without_requests():
+    api = FakeApi()
+
+    with pytest.raises(NotOpenYet) as closed:
+        service_for(api).slots_on(date(2027, 2, 1))
+
+    assert closed.value.last_day == date(2027, 1, 31)
+    assert api.club_requests == 0 and api.requested_weeks == []
+
+
+@pytest.mark.parametrize(
+    ('today', 'last'),
+    [
+        (date(2026, 12, 1), date(2027, 1, 31)),
+        (date(2026, 12, 31), date(2027, 1, 31)),
+        (date(2027, 1, 31), date(2027, 2, 28)),
+        (date(2028, 1, 15), date(2028, 2, 29)),
+        (date(2027, 7, 1), date(2027, 8, 31)),
+        (date(2027, 11, 30), date(2027, 12, 31)),
+    ],
+)
+def test_last_bookable_day(today, last):
+    assert last_bookable_day(today) == last
 
 
 def test_slots_on_raises_when_api_returns_another_week():

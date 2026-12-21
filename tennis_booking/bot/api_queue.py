@@ -1,4 +1,4 @@
-"""Очередь к API reservi, общая для `/courts` и слежения за месяцем."""
+"""Очередь к API одного источника: у reservi — общая для `/courts` и слежения за месяцем."""
 
 import asyncio
 from collections.abc import Callable

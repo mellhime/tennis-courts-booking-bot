@@ -10,7 +10,8 @@ from unittest.mock import AsyncMock
 
 from telegram.error import TimedOut
 
-from tennis_booking.models import Club, Court, MonthCheck, Service, Slot
+from tennis_booking.bot_messages import VenueDay, format_day
+from tennis_booking.models import Club, Court, MonthCheck, Service, Slot, Venue
 from tennis_booking.storage import Storage, UserStatus
 
 OWNER = 111
@@ -20,12 +21,18 @@ DAY = date(2026, 12, 12)
 WATCH_DAY = datetime(2026, 12, 20, 9, 0)
 JANUARY = date(2027, 1, 1)
 HARD = Club(id='hard', title='КРЫТЫЕ КОРТЫ ХАРД')
+STADIUM = Club(id='stadium', title='Стадион «Связист»')  # клуб Lunda
 
 
 def slot(club: Club, court_title: str, hour: int, price: int = 3400, day: date = DAY) -> Slot:
     service = Service(id=f'{club.id}-small', title='до N человек', price=price)
     court = Court(club=club, id=court_title, title=court_title, service=service)
     return Slot(court=court, starts_at=datetime(day.year, day.month, day.day, hour), length_min=60, price=price)
+
+
+def any_club_answer(day: date, spartak: list[Slot] = (), lunda: list[Slot] = ()) -> str:
+    """Ответ /courts по любому клубу, когда оба ответили."""
+    return format_day(day, [VenueDay(Venue.SPARTAK, list(spartak)), VenueDay(Venue.LUNDA, list(lunda))])
 
 
 def add_users(storage: Storage, *statuses: UserStatus) -> list[int]:

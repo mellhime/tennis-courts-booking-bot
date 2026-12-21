@@ -1,18 +1,15 @@
-"""Разбор ответов getFitCalendar в модели: чистые функции без сети. Устройство ответа — в docs/api.md."""
+"""Разбор ответов getFitCalendar в модели: чистые функции без сети. Устройство ответа — в docs/reservi.md."""
 
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any
 
 from tennis_booking.models import Club, Court, Service, Slot, Week
+from tennis_booking.sources import ApiError
 
 DATE_TIME = '%Y-%m-%d %H:%M'
 
 type Json = dict[str, Any]
-
-
-class ApiError(Exception):
-    """API вернуло ответ, которому нельзя доверять."""
 
 
 def parse_clubs(response: Json) -> list[Club]:

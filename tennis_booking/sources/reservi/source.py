@@ -1,30 +1,24 @@
-"""Свободные корты на дату и проверка, открыта ли запись на месяц."""
+"""Источник ТЦ «Спартак»: свободные корты на дату и проверка, открыта ли запись на месяц."""
 
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
 
-from tennis_booking.api_client import CalendarApi
+from tennis_booking.dates import moscow_now, next_month
 from tennis_booking.models import Court, MonthCheck, Service, Slot, Week
-from tennis_booking.responses import ApiError
+from tennis_booking.sources import ApiError, NotOpenYet
+from tennis_booking.sources.reservi.api import CalendarApi
 
-MOSCOW = ZoneInfo('Europe/Moscow')
 API_WORKERS = 4  # одновременных запросов недель: спайк 11.12 — 15 кортов за 8–10 с вместо 28–42, с 8 не быстрее
 COURTS_TTL = timedelta(days=1)  # клубы, тарифы и корты почти не меняются, а это 5 последовательных запросов
 # Повторный /courts на любой день той же недели — без 15 запросов. Цена: слот, занятый за это время, ещё виден
 WEEKS_TTL = timedelta(minutes=5)
 
 
-def moscow_now() -> datetime:
-    """Текущее московское время без часового пояса — в том же виде, что время слотов из API."""
-    return datetime.now(MOSCOW).replace(tzinfo=None)
-
-
-def next_month(day: date) -> date:
-    """Первое число месяца после `day`."""
-    return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+def last_bookable_day(today: date) -> date:
+    """Последний день следующего месяца: запись открывают на месяц вперёд."""
+    return next_month(next_month(today)) - timedelta(days=1)
 
 
 def cheapest_tariff(services: list[Service]) -> Service:
@@ -32,7 +26,9 @@ def cheapest_tariff(services: list[Service]) -> Service:
     return min(services, key=lambda service: service.price)
 
 
-class CourtService:
+class ReserviSource:
+    """`Source` ТЦ «Спартак»; проверка месяца — только у него: запись здесь открывают сразу на месяц."""
+
     def __init__(self, api: CalendarApi, now: Callable[[], datetime] = moscow_now) -> None:
         self.api = api
         self.now = now
@@ -42,7 +38,7 @@ class CourtService:
     def courts(self) -> list[Court]:
         """Корты всех клубов по самому дешёвому тарифу клуба; список запрашивается не чаще раза в COURTS_TTL.
 
-        Без блокировки: бот вызывает сервис по одной проверке за раз (ApiQueue).
+        Без блокировки: бот вызывает источник по одной проверке за раз (ApiQueue).
         """
         now = self.now()
         if self._courts is None or now - self._courts[0] >= COURTS_TTL:
@@ -69,11 +65,14 @@ class CourtService:
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты всех кортов на `day`, ещё не начавшиеся.
 
-        ValueError — `day` уже прошёл, с текстом для пользователя.
+        ValueError — `day` уже прошёл, с текстом для пользователя; NotOpenYet — `day` позже следующего месяца.
         """
         now = self.now()
         if day < now.date():
             raise ValueError(f'{day:%d.%m.%Y} уже прошло')
+        last_day = last_bookable_day(now.date())
+        if day > last_day:  # каждая такая дата — 15 запросов к API впустую
+            raise NotOpenYet(last_day)
         week = (day - now.date()).days // 7
 
         slots: list[Slot] = []

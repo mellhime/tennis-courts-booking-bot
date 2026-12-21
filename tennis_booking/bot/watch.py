@@ -2,7 +2,8 @@
 
 import logging
 import time
-from datetime import date, timedelta
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 
 from telegram import Bot, Update
 from telegram.error import Forbidden, TelegramError
@@ -11,9 +12,10 @@ from telegram.ext import ContextTypes
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot_messages import WatchAttempt, format_month_open, format_status
-from tennis_booking.court_service import CourtService, next_month
+from tennis_booking.dates import next_month
 from tennis_booking.models import MonthCheck
-from tennis_booking.responses import ApiError
+from tennis_booking.sources import ApiError
+from tennis_booking.sources.reservi.source import ReserviSource
 from tennis_booking.storage import Storage
 
 WATCH_INTERVAL = timedelta(hours=1)  # проверка закрытого месяца — 80 запросов, около минуты
@@ -22,8 +24,11 @@ log = logging.getLogger(__name__)
 
 
 class MonthWatch:
-    def __init__(self, service: CourtService, storage: Storage, access: Access, api: ApiQueue) -> None:
-        self.service = service
+    def __init__(
+        self, reservi: ReserviSource, now: Callable[[], datetime], storage: Storage, access: Access, api: ApiQueue
+    ) -> None:
+        self.reservi = reservi  # «открытие месяца» есть только у «Спартака»
+        self.now = now
         self.storage = storage
         self.access = access
         self.api = api
@@ -33,7 +38,7 @@ class MonthWatch:
         if not await self.access.can_use_bot(update):
             return
         log.info('/status')
-        month = month_to_watch(self.service.now().date())
+        month = month_to_watch(self.now().date())
         chat_id = update.effective_chat.id
         undelivered = any(delivery.chat_id == chat_id for delivery in self.storage.undelivered(month))
         text = format_status(month, self.storage.notified_at(month), undelivered, self.last_watch)
@@ -44,12 +49,12 @@ class MonthWatch:
 
         Неушедшие уведомления лежат в Storage и повторяются при следующем запуске, уже без запроса к API.
         """
-        month = month_to_watch(self.service.now().date())
+        month = month_to_watch(self.now().date())
         if self.storage.notified_at(month) is None:
             result = await self._check_month(month)
             if not (result and result.is_open):
                 return
-            self.storage.mark_notified(month, self.service.now(), format_month_open(result), self.access.recipients())
+            self.storage.mark_notified(month, self.now(), format_month_open(result), self.access.recipients())
         await self._deliver(context.bot, month)
 
     async def _check_month(self, month: date) -> MonthCheck | None:
@@ -58,20 +63,20 @@ class MonthWatch:
         log.info('Проверка %s: начинаю', label)
         started = time.monotonic()
         try:
-            result = await self.api.call(self.service.check_month, month)
+            result = await self.api.call(self.reservi.check_month, month)
         except (ApiError, OSError) as error:  # не значит, что записи нет: повторим через час
             log.warning('Проверка %s: ошибка за %.0f с: %s', label, time.monotonic() - started, error)
-            self.last_watch = WatchAttempt(at=self.service.now(), month=month, error=str(error))
+            self.last_watch = WatchAttempt(at=self.now(), month=month, error=str(error))
             return None
         except Exception as error:  # /status не должен показывать прошлую проверку
-            self.last_watch = WatchAttempt(at=self.service.now(), month=month, error=str(error) or type(error).__name__)
+            self.last_watch = WatchAttempt(at=self.now(), month=month, error=str(error) or type(error).__name__)
             raise
         elapsed = time.monotonic() - started
         if result.is_open:
             log.info('Проверка %s: запись открыта за %.0f с', label, elapsed)
         else:
             log.info('Проверка %s: слотов нет за %.0f с', label, elapsed)
-            self.last_watch = WatchAttempt(at=self.service.now(), month=month, error=None)
+            self.last_watch = WatchAttempt(at=self.now(), month=month, error=None)
         return result
 
     async def _deliver(self, bot: Bot, month: date) -> None:

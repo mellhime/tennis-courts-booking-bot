@@ -3,15 +3,15 @@ from datetime import date, datetime
 
 import pytest
 
-from tennis_booking.responses import (
-    ApiError,
+from tennis_booking.sources import ApiError
+from tennis_booking.sources.reservi.responses import (
     debug_data,
     parse_clubs,
     parse_courts,
     parse_services,
     parse_week,
 )
-from tests.samples import HARD, HARD_COURT_1, HARD_FROM_4, HARD_UP_TO_4, load_fixture
+from tests.sources.reservi.samples import HARD, HARD_COURT_1, HARD_FROM_4, HARD_UP_TO_4, load_fixture
 
 UNKNOWN_ID = '00000000-0000-0000-0000-000000000000'
 

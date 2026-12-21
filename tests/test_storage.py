@@ -2,6 +2,7 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime
 
+from tennis_booking.models import Venue
 from tennis_booking.storage import Delivery, PendingCheck, Storage, User, UserStatus
 from tests.bot.helpers import add_users
 
@@ -120,16 +121,16 @@ def test_database_from_before_deliveries_keeps_notified_months(db_path):  # ба
 
 
 def test_pending_checks_are_listed_in_request_order(storage):
-    first = storage.add_pending(OWNER, DAY)
-    second = storage.add_pending(OWNER, DAY)  # повторный запрос той же даты — отдельная проверка
+    first = storage.add_pending(OWNER, DAY, None)
+    second = storage.add_pending(OWNER, DAY, None)  # повторный запрос той же даты — отдельная проверка
 
     assert storage.pending() == [first, second]
     assert first.id != second.id
 
 
 def test_removed_check_is_no_longer_pending(storage):
-    done = storage.add_pending(OWNER, DAY)
-    left = storage.add_pending(OWNER, date(2026, 12, 13))
+    done = storage.add_pending(OWNER, DAY, None)
+    left = storage.add_pending(OWNER, date(2026, 12, 13), Venue.LUNDA)
 
     storage.remove_pending(done)
 
@@ -139,10 +140,24 @@ def test_removed_check_is_no_longer_pending(storage):
 def test_state_survives_reopening(db_path):
     first = Storage(db_path)
     first.mark_notified(JANUARY, NOTIFIED, MESSAGE, [OWNER])
-    check = first.add_pending(OWNER, DAY)
+    check = first.add_pending(OWNER, DAY, Venue.LUNDA)
     first.close()
 
     with closing(Storage(db_path)) as reopened:
         assert reopened.notified_at(JANUARY) == NOTIFIED
         assert reopened.undelivered(JANUARY) == [Delivery(chat_id=OWNER, message=MESSAGE)]
-        assert reopened.pending() == [PendingCheck(id=check.id, chat_id=OWNER, day=DAY)]
+        assert reopened.pending() == [PendingCheck(id=check.id, chat_id=OWNER, day=DAY, venue=Venue.LUNDA)]
+
+
+def test_check_interrupted_before_venues_is_repeated_for_any_club(db_path):  # база 0.1.0 на VPS
+    db = sqlite3.connect(db_path)
+    db.executescript(
+        'CREATE TABLE pending_checks (id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, day TEXT NOT NULL);'
+        "INSERT INTO pending_checks VALUES (1, 111, '2026-12-12');"
+    )
+    db.close()
+
+    with closing(Storage(db_path)) as storage:
+        assert storage.pending() == [PendingCheck(id=1, chat_id=OWNER, day=DAY, venue=None)]
+        check = storage.add_pending(OWNER, DAY, Venue.SPARTAK)
+        assert storage.pending()[-1] == check

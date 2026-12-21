@@ -6,6 +6,8 @@ from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
+from tennis_booking.models import Venue
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (  -- все, кто писал боту, кроме владельца (он задан в .env)
     chat_id INTEGER PRIMARY KEY,    -- личный чат, совпадает с Telegram ID
@@ -26,7 +28,8 @@ CREATE TABLE IF NOT EXISTS deliveries (  -- уведомление, которо
 CREATE TABLE IF NOT EXISTS pending_checks (  -- /courts, на который ещё не ответили; строка живёт только до ответа
     id INTEGER PRIMARY KEY,
     chat_id INTEGER NOT NULL,
-    day TEXT NOT NULL           -- YYYY-MM-DD
+    day TEXT NOT NULL,          -- YYYY-MM-DD
+    venue TEXT                  -- Venue; NULL — любой клуб
 );
 """
 TIMESTAMP = '%Y-%m-%d %H:%M:%S'
@@ -43,6 +46,7 @@ class PendingCheck:
     id: int
     chat_id: int
     day: date
+    venue: Venue | None  # None — любой клуб
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,9 @@ class Storage:
         self._db = sqlite3.connect(path)
         with self._db:
             self._db.executescript(SCHEMA)
+            columns = {row[1] for row in self._db.execute('PRAGMA table_info(pending_checks)')}
+            if 'venue' not in columns:  # база 0.1.0; её прерванные проверки повторятся по всем клубам
+                self._db.execute('ALTER TABLE pending_checks ADD COLUMN venue TEXT')
 
     def close(self) -> None:
         self._db.close()
@@ -148,17 +155,20 @@ class Storage:
         ).fetchall()
         return [chat_id for (chat_id,) in rows]
 
-    def add_pending(self, chat_id: int, day: date) -> PendingCheck:
+    def add_pending(self, chat_id: int, day: date, venue: Venue | None) -> PendingCheck:
         with self._db:
             cursor = self._db.execute(
-                'INSERT INTO pending_checks (chat_id, day) VALUES (?, ?)', (chat_id, day.isoformat())
+                'INSERT INTO pending_checks (chat_id, day, venue) VALUES (?, ?, ?)', (chat_id, day.isoformat(), venue)
             )
-        return PendingCheck(id=cursor.lastrowid, chat_id=chat_id, day=day)
+        return PendingCheck(id=cursor.lastrowid, chat_id=chat_id, day=day, venue=venue)
 
     def pending(self) -> list[PendingCheck]:
         """Незавершённые проверки в порядке запросов."""
-        rows = self._db.execute('SELECT id, chat_id, day FROM pending_checks ORDER BY id').fetchall()
-        return [PendingCheck(id=row_id, chat_id=chat_id, day=date.fromisoformat(day)) for row_id, chat_id, day in rows]
+        rows = self._db.execute('SELECT id, chat_id, day, venue FROM pending_checks ORDER BY id').fetchall()
+        return [
+            PendingCheck(id=row_id, chat_id=chat_id, day=date.fromisoformat(day), venue=Venue(venue) if venue else None)
+            for row_id, chat_id, day, venue in rows
+        ]
 
     def remove_pending(self, check: PendingCheck) -> None:
         with self._db:

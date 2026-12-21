@@ -1,12 +1,13 @@
 """Доступ к боту: `/start`, справка, проверка перед командой и `/users` для владельца."""
 
 import logging
+from collections.abc import Callable
+from datetime import datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_users
-from tennis_booking.court_service import CourtService
 from tennis_booking.storage import Storage, User, UserStatus
 
 USER_BUTTON = r'^(block|unblock):-?\d+$'  # callback_data кнопок /users: действие и chat_id
@@ -16,8 +17,8 @@ log = logging.getLogger(__name__)
 
 
 class Access:
-    def __init__(self, service: CourtService, storage: Storage, owner_chat_id: int) -> None:
-        self.service = service  # только часы: когда пользователь пришёл
+    def __init__(self, now: Callable[[], datetime], storage: Storage, owner_chat_id: int) -> None:
+        self.now = now  # когда пользователь пришёл
         self.storage = storage
         self.owner_chat_id = owner_chat_id
 
@@ -33,7 +34,7 @@ class Access:
             if status is None:
                 user = update.effective_user
                 name = f'{user.full_name} (@{user.username})' if user.username else user.full_name
-                self.storage.add_user(chat_id, name, self.service.now())
+                self.storage.add_user(chat_id, name, self.now())
                 log.info('/start: новый пользователь')
             elif status is UserStatus.LEFT:
                 self.storage.set_user_status(chat_id, UserStatus.ACTIVE)

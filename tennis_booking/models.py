@@ -1,7 +1,15 @@
-"""Модели расписания: клубы, тарифы аренды, корты, свободные слоты и результат проверки месяца."""
+"""Модели расписания: площадки, клубы, тарифы аренды, корты, свободные слоты и результат проверки месяца."""
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from enum import StrEnum
+
+
+class Venue(StrEnum):
+    """Площадка со своим API расписания; значение — аргумент /courts и запись в базе."""
+
+    SPARTAK = 'spartak'
+    LUNDA = 'lunda'
 
 
 @dataclass(frozen=True)

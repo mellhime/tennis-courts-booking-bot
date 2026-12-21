@@ -1,0 +1,88 @@
+{
+  "result": {
+    "clubSlots": [
+      {
+        "altSlots": [],
+        "slotGroups": [
+          {
+            "slots": [],
+            "dayPart": {
+              "timePeriod": "NIGHT",
+              "name": "Ночь",
+              "periodBegin": "00:00:00",
+              "periodEnd": "04:00:00"
+            }
+          },
+          {
+            "slots": [
+              {
+                "past": false,
+                "connectionsOnly": false,
+                "slot": "2026-12-18T08:00:00",
+                "nextDay": false
+              },
+              {
+                "past": false,
+                "connectionsOnly": false,
+                "slot": "2026-12-18T10:00:00",
+                "nextDay": false
+              },
+              {
+                "past": false,
+                "connectionsOnly": false,
+                "slot": "2026-12-18T10:30:00",
+                "nextDay": false
+              }
+            ],
+            "dayPart": {
+              "timePeriod": "MORNING",
+              "name": "Утро",
+              "periodBegin": "04:00:00",
+              "periodEnd": "12:00:00"
+            }
+          },
+          {
+            "slots": [],
+            "dayPart": {
+              "timePeriod": "DAY",
+              "name": "День",
+              "periodBegin": "12:00:00",
+              "periodEnd": "18:00:00"
+            }
+          },
+          {
+            "slots": [
+              {
+                "past": false,
+                "connectionsOnly": false,
+                "slot": "2026-12-18T23:00:00",
+                "nextDay": false
+              }
+            ],
+            "dayPart": {
+              "timePeriod": "EVENING",
+              "name": "Вечер",
+              "periodBegin": "18:00:00",
+              "periodEnd": "00:00:00"
+            }
+          }
+        ],
+        "club": {
+          "address": "Москва, ул. Тестовая, 1",
+          "yClientsIntegrated": false,
+          "city": "Москва",
+          "displayName": "Стадион «Связист»",
+          "chatAvailable": true,
+          "inn": "0000000000",
+          "onlinePaymentAvailable": true,
+          "lunda": false,
+          "legalName": "ООО \"ТЕСТОВЫЙ КЛУБ\"",
+          "uid": "00000000-0000-4000-8000-000000000001",
+          "phone": "70000000000",
+          "mapUrl": "https://example.com/map",
+          "bookingAvailable": true
+        }
+      }
+    ]
+  }
+}

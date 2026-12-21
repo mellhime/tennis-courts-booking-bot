@@ -1,33 +1,45 @@
-"""Тексты бота: справка и отказы, разбор даты из /courts, слоты дня, /status. Без Telegram и без состояния."""
+"""Тексты бота: справка и отказы, разбор /courts, слоты дня по клубам, /status. Без Telegram и без состояния."""
 
 import string
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
-from tennis_booking.court_service import next_month
-from tennis_booking.models import MonthCheck, Slot
+from tennis_booking.models import MonthCheck, Slot, Venue
 from tennis_booking.storage import User, UserStatus
 
 TELEGRAM_LIMIT = 4096  # лимит sendMessage; длину считаем в UTF-16 — это не меньше числа символов
 WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
+VENUE_TITLES = {Venue.SPARTAK: 'Спартак', Venue.LUNDA: 'Lunda'}
 HELP = (
-    'Свободные корты ТЦ «Спартак» по самому дешёвому тарифу клуба. Раз в час проверяю следующий месяц '
-    'и пишу, когда открылась запись.\n\n'
-    '/courts ГГГГ-ММ-ДД — свободные корты на дату до конца следующего месяца, например /courts 2026-12-12. '
-    'Ответ — обычно до полуминуты.\n'
-    '/status — слежу ли за записью на следующий месяц и чем кончилась последняя проверка.\n'
+    'Свободные корты ТЦ «Спартак» и стадиона «Связист» (Lunda) по самому дешёвому тарифу. Раз в час проверяю '
+    'следующий месяц в «Спартаке» и пишу, когда открылась запись.\n\n'
+    '/courts ГГГГ-ММ-ДД — свободные корты обоих клубов на дату, например /courts 2026-12-12. Одного клуба: '
+    '/courts spartak 2026-12-12 или /courts lunda 2026-12-12. Если запись на дату ещё не открыта, скажу, дальше '
+    'какого дня её пока нет. Ответ — обычно до полуминуты.\n'
+    '/status — слежу ли за записью на следующий месяц в «Спартаке» и чем кончилась последняя проверка.\n'
     '/help — эта справка.'
 )
 OWNER_HELP = HELP + '\n/users — пользователи бота, блокировка и разблокировка.'
 DENIED = 'Доступ к боту закрыт.'
 START_FIRST = 'Чтобы пользоваться ботом, отправь /start.'
 FAILED = 'Что-то сломалось, попробуй ещё раз.'
+INTERNAL_ERROR = 'внутренняя ошибка'  # причина в разделе клуба, когда сломался не API, а сам бот
 USER_STATUSES = {
     UserStatus.ACTIVE: 'активен',
     UserStatus.BLOCKED: 'заблокирован',
     UserStatus.LEFT: 'выбыл (заблокировал бота)',
 }
 EDGE_CHARS = string.punctuation + '«»“”„'  # случайные точки, запятые и кавычки вокруг даты
+
+
+@dataclass(frozen=True)
+class VenueDay:
+    """Ответ площадки на /courts: свободные слоты, запись ещё не открыта или ошибка API."""
+
+    venue: Venue
+    slots: list[Slot]
+    closed_after: date | None = None  # не None — запись на день ещё не открыта: дальше этого дня её нет
+    error: str | None = None  # не None — расписание получить не удалось
 
 
 @dataclass(frozen=True)
@@ -39,25 +51,24 @@ class WatchAttempt:
     error: str | None  # None — проверка прошла, слотов нет (открытый месяц виден по уведомлению в Storage)
 
 
-def parse_day(args: list[str], today: date) -> date:
-    """Дата из аргументов /courts; ValueError — с текстом для пользователя."""
-    if len(args) != 1:
-        raise ValueError('Укажи дату: /courts 2026-12-12')
+def parse_courts(args: list[str], today: date) -> tuple[Venue | None, date]:
+    """Клуб (None — любой) и дата из аргументов /courts; ValueError — с текстом для пользователя."""
+    if len(args) not in (1, 2):
+        raise ValueError('Укажи дату: /courts 2026-12-12 или /courts lunda 2026-12-12')
+    *venue_arg, day_arg = args
+    venue = None
+    if venue_arg:
+        try:
+            venue = Venue(venue_arg[0].lower())
+        except ValueError:
+            raise ValueError(f'Не знаю клуб «{venue_arg[0]}». Клубы: {", ".join(Venue)}.') from None
     try:
-        day = date.fromisoformat(args[0].strip(EDGE_CHARS))
+        day = date.fromisoformat(day_arg.strip(EDGE_CHARS))
     except ValueError:
-        raise ValueError(f'Не понял дату «{args[0]}». Формат: /courts 2026-12-12') from None
+        raise ValueError(f'Не понял дату «{day_arg}». Формат: /courts 2026-12-12') from None
     if day < today:
         raise ValueError(f'{day:%d.%m.%Y} уже прошло')
-    last = last_bookable_day(today)
-    if day > last:  # каждая такая дата — 15 запросов к API впустую
-        raise ValueError(f'Дальше {last:%d.%m.%Y} запись не открывается.')
-    return day
-
-
-def last_bookable_day(today: date) -> date:
-    """Последний день следующего месяца: запись открывают на месяц вперёд."""
-    return next_month(next_month(today)) - timedelta(days=1)
+    return venue, day
 
 
 def format_month_open(result: MonthCheck) -> str:
@@ -66,7 +77,7 @@ def format_month_open(result: MonthCheck) -> str:
         f'Открылась запись на {result.month:%m.%Y}.\n'
         f'Первый найденный свободный слот: {day_title(slot.starts_at.date())} {slot.starts_at:%H:%M}, '
         f'{slot.court.club.title}, {slot.court.title} — {slot.price}₽ ({slot.court.service.title})\n'
-        f'Все слоты на этот день: /courts {slot.starts_at:%Y-%m-%d}'
+        f'Все слоты на этот день: /courts {Venue.SPARTAK} {slot.starts_at:%Y-%m-%d}'
     )
 
 
@@ -74,14 +85,24 @@ def day_title(day: date) -> str:
     return f'{day:%d.%m} ({WEEKDAYS[day.weekday()]})'
 
 
-def format_day(day: date, slots: list[Slot]) -> str:
-    """Слоты дня по клубам, у клуба — его тариф; внутри клуба — в порядке `slots` (по времени)."""
-    if not slots:
-        return f'{day_title(day)}: свободных кортов нет — всё занято или запись ещё не открыта.'
+def format_day(day: date, venues: list[VenueDay]) -> str:
+    """Ответ /courts: раздел на каждую площадку в порядке `venues`."""
+    return '\n\n'.join([day_title(day), *map(format_venue_day, venues)])
+
+
+def format_venue_day(result: VenueDay) -> str:
+    """Раздел площадки: слоты по клубам, у клуба — его тариф; внутри клуба — в порядке `slots` (по времени)."""
+    title = VENUE_TITLES[result.venue]
+    if result.error is not None:
+        return f'{title}: не удалось получить расписание ({result.error}), попробуй позже.'
+    if result.closed_after is not None:
+        return f'{title}: запись пока не открыта дальше {result.closed_after:%d.%m.%Y}.'
+    if not result.slots:
+        return f'{title}: свободных кортов нет — всё занято или запись ещё не открыта.'
     by_club: dict[str, list[Slot]] = {}
-    for slot in slots:
+    for slot in result.slots:
         by_club.setdefault(slot.court.club.title, []).append(slot)
-    lines = [f'{day_title(day)}, свободных слотов: {len(slots)}']
+    lines = [f'{title}, свободных слотов: {len(result.slots)}']
     for club, club_slots in sorted(by_club.items()):
         lines += [
             '',

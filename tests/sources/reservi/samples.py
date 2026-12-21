@@ -1,4 +1,4 @@
-"""Сохранённые ответы API из tests/fixtures/ и объекты, для которых они получены."""
+"""Сохранённые ответы API из tests/fixtures/reservi/ и объекты, для которых они получены."""
 
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from typing import Any
 
 from tennis_booking.models import Club, Court, Service
 
-FIXTURES = Path(__file__).parent / 'fixtures'
+FIXTURES = Path(__file__).parents[2] / 'fixtures' / 'reservi'
 
 HARD = Club(id='53f148cf-9f36-11ea-bbca-0050568bac88', title='КРЫТЫЕ КОРТЫ ХАРД')
 HARD_FROM_4 = Service(id='fab7c4cc-c223-11eb-bbe3-005056830fce', title='Крытый корт Хард  от 4 человек', price=3100)

@@ -1,7 +1,7 @@
 [project]
 name = "tennis-booking"
 version = "0.1.0"
-description = "Свободные корты ТЦ «Спартак» и уведомления в Telegram"
+description = "Свободные корты ТЦ «Спартак» и стадиона «Связист» (Lunda) и уведомления в Telegram"
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",

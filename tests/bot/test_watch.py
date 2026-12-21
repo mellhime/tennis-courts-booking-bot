@@ -7,7 +7,7 @@ from telegram.error import Forbidden, TimedOut
 from tennis_booking.bot.watch import month_to_watch
 from tennis_booking.bot_messages import WatchAttempt, format_month_open, format_status
 from tennis_booking.models import MonthCheck
-from tennis_booking.responses import ApiError
+from tennis_booking.sources import ApiError
 from tennis_booking.storage import UserStatus
 from tests.bot.helpers import (
     HARD,

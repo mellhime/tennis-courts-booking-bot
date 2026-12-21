@@ -1,0 +1,67 @@
+{
+  "result": {
+    "availableCoaches": [],
+    "oneCourtOffers": [
+      {
+        "clientNotes": [],
+        "price": 2900,
+        "connection": false,
+        "categories": [
+          {
+            "tariffModifier": {
+              "uid": "685b6728-4f21-43cd-a81f-d1c48d3bdb2b",
+              "name": "Количество игроков",
+              "description": "Выберите сколько человек будет играть на корте.",
+              "items": [
+                {
+                  "uid": "fa048d58-5f57-4522-ab71-dad0ea9e44f1",
+                  "price": 0,
+                  "name": "Менее 4 человек"
+                },
+                {
+                  "uid": "f848b8a0-e8de-461e-97cc-f066c8780a65",
+                  "price": 500,
+                  "name": "4 и более человека"
+                }
+              ]
+            },
+            "sportType": "TENNIS",
+            "singleCourt": true,
+            "tariffModifiers": [
+              {
+                "uid": "685b6728-4f21-43cd-a81f-d1c48d3bdb2b",
+                "name": "Количество игроков",
+                "description": "Выберите сколько человек будет играть на корте.",
+                "items": [
+                  {
+                    "uid": "fa048d58-5f57-4522-ab71-dad0ea9e44f1",
+                    "price": 0,
+                    "name": "Менее 4 человек"
+                  },
+                  {
+                    "uid": "f848b8a0-e8de-461e-97cc-f066c8780a65",
+                    "price": 500,
+                    "name": "4 и более человека"
+                  }
+                ]
+              }
+            ],
+            "courtClosureType": "INDOOR",
+            "courtClosureTypeName": "В помещении",
+            "categoryCode": "auto-0000002",
+            "categoryName": "Крытые одиночные корты"
+          }
+        ],
+        "currencyCode": "₽"
+      }
+    ],
+    "currency": {
+      "symbol": "₽",
+      "displayName": "Russian Ruble",
+      "fractionDigits": 2,
+      "currencyCode": "RUB",
+      "roundToWhole": true
+    },
+    "multipleCourtsOffers": []
+  }
+}

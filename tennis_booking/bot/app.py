@@ -4,6 +4,7 @@
 """
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import httpx
@@ -15,7 +16,10 @@ from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot.courts import DayChecks
 from tennis_booking.bot.watch import WATCH_INTERVAL, MonthWatch
 from tennis_booking.bot_messages import FAILED
-from tennis_booking.court_service import CourtService
+from tennis_booking.dates import moscow_now
+from tennis_booking.models import Venue
+from tennis_booking.sources import Source
+from tennis_booking.sources.reservi.source import ReserviSource
 from tennis_booking.storage import Storage
 
 CONNECT_RETRIES = 3  # повторы подключения к Telegram; паузы httpcore — 0, 0,5 и 1 с
@@ -34,12 +38,22 @@ def telegram_request(pool_size: int) -> HTTPXRequest:
 
 
 class CourtsBot:
-    def __init__(self, service: CourtService, storage: Storage, owner_chat_id: int) -> None:
+    def __init__(
+        self,
+        reservi: ReserviSource,
+        lunda: Source,
+        storage: Storage,
+        owner_chat_id: int,
+        now: Callable[[], datetime] = moscow_now,
+    ) -> None:
         self.storage = storage  # только из потока event loop: соединение sqlite3 привязано к потоку
-        api = ApiQueue()  # одна на всех: проверки дня и месяца не идут к API одновременно
-        self.access = Access(service, storage, owner_chat_id)
-        self.day_checks = DayChecks(service, storage, self.access, api)
-        self.watch = MonthWatch(service, storage, self.access, api)
+        # Очередь на источник: проверки дня и месяца не идут к reservi одновременно, а Lunda отвечает за секунды и
+        # не ждёт полуминутной проверки «Спартака»
+        reservi_api = ApiQueue()
+        self.access = Access(now, storage, owner_chat_id)
+        sources = {Venue.SPARTAK: (reservi, reservi_api), Venue.LUNDA: (lunda, ApiQueue())}
+        self.day_checks = DayChecks(sources, now, storage, self.access)
+        self.watch = MonthWatch(reservi, now, storage, self.access, reservi_api)
 
     def application(self, token: str) -> Application:
         app = (

@@ -1,16 +1,22 @@
-"""CLI для ручной проверки: свободные корты на дату и открыта ли запись на месяц. Параметры — в --help."""
+"""CLI для ручной проверки: свободные корты на дату во всех клубах и открыта ли запись на месяц в «Спартаке».
+
+Параметры — в --help.
+"""
 
 import argparse
 import json
 import sys
 from datetime import date, datetime
 
-from tennis_booking.api_client import CalendarApi
 from tennis_booking.bot_messages import day_title
 from tennis_booking.config import api_settings, configure_logging, load_env_file
-from tennis_booking.court_service import CourtService, moscow_now
+from tennis_booking.dates import moscow_now
 from tennis_booking.models import MonthCheck, Slot
-from tennis_booking.responses import ApiError
+from tennis_booking.sources import ApiError, NotOpenYet, Source
+from tennis_booking.sources.lunda.api import LundaApi
+from tennis_booking.sources.lunda.source import LundaSource
+from tennis_booking.sources.reservi.api import CalendarApi
+from tennis_booking.sources.reservi.source import ReserviSource
 
 
 def format_day(day: date, slots: list[Slot]) -> str:
@@ -18,7 +24,7 @@ def format_day(day: date, slots: list[Slot]) -> str:
     if not slots:
         return f'{header}: свободных слотов нет.'
     lines = [
-        f'{slot.starts_at:%H:%M}  {slot.court.club.title:<24} {slot.court.title:<9} {slot.price}₽' for slot in slots
+        f'{slot.starts_at:%H:%M}  {slot.court.club.title:<24} {slot.court.title:<22} {slot.price}₽' for slot in slots
     ]
     return '\n'.join([f'{header}: {len(slots)} свободных слотов', *lines])
 
@@ -41,6 +47,17 @@ def month_check_dict(result: MonthCheck) -> dict[str, object]:
     }
 
 
+def slots_on(day: date, sources: dict[str, Source]) -> list[Slot]:
+    """Слоты всех источников по времени; источник, где запись на `day` ещё не открыта, — заметкой в stderr."""
+    slots: list[Slot] = []
+    for name, source in sources.items():
+        try:
+            slots += source.slots_on(day)
+        except NotOpenYet as closed:
+            print(f'{name}: {closed}', file=sys.stderr)
+    return sorted(slots, key=lambda slot: slot.starts_at)
+
+
 def iso_day(value: str) -> date:
     """Тип аргумента: ArgumentTypeError argparse печатает как есть, иначе в ошибке видно имя функции."""
     try:
@@ -57,12 +74,16 @@ def year_month(value: str) -> date:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description='Свободные корты ТЦ «Спартак» по самому дешёвому тарифу клуба')
+    parser = argparse.ArgumentParser(
+        description='Свободные корты ТЦ «Спартак» и стадиона «Связист» (Lunda) по самому дешёвому тарифу'
+    )
     parser.add_argument('--json', action='store_true', help='вывести JSON вместо текста')
     commands = parser.add_subparsers(dest='command', required=True)
-    day = commands.add_parser('day', help='свободные слоты на дату')
+    day = commands.add_parser('day', help='свободные слоты на дату во всех клубах')
     day.add_argument('day', type=iso_day, help='дата, YYYY-MM-DD')
-    month = commands.add_parser('month', help='открыта ли запись на месяц: есть ли в нём хоть один свободный слот')
+    month = commands.add_parser(
+        'month', help='открыта ли запись на месяц в «Спартаке»: есть ли в нём хоть один свободный слот'
+    )
     month.add_argument('month', type=year_month, help='месяц, YYYY-MM')
     return parser.parse_args()
 
@@ -73,12 +94,12 @@ def main() -> int:
     configure_logging()
     print(f'[{moscow_now():%Y-%m-%d %H:%M} МСК] Проверяю…', file=sys.stderr)
     try:
-        service = CourtService(CalendarApi(api_settings()))
+        reservi = ReserviSource(CalendarApi(api_settings()))
         if args.command == 'day':
-            slots = service.slots_on(args.day)
+            slots = slots_on(args.day, {'Спартак': reservi, 'Lunda': LundaSource(LundaApi())})
             output = [slot.to_dict() for slot in slots] if args.json else format_day(args.day, slots)
         else:
-            result = service.check_month(args.month)
+            result = reservi.check_month(args.month)
             output = month_check_dict(result) if args.json else format_month(result)
     except (ApiError, OSError, ValueError, RuntimeError) as e:
         print(f'Ошибка: {e}', file=sys.stderr)

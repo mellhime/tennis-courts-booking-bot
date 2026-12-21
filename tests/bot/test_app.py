@@ -28,7 +28,7 @@ def test_unhandled_error_is_logged_with_traceback_and_reported_to_user(caplog, m
 def test_api_is_called_by_one_check_at_a_time(make_bot, storage):
     days = [date(2026, 12, 21), date(2026, 12, 22)]
     for day in days:
-        storage.add_pending(OWNER, day)
+        storage.add_pending(OWNER, day, None)
     service = SlowService(now=WATCH_DAY)
     bot = make_bot(service)
 
@@ -69,9 +69,9 @@ def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make
 
 
 def test_restart_repeats_only_checks_interrupted_before_the_start(make_bot, storage):
-    interrupted = storage.add_pending(OWNER, DAY)
+    interrupted = storage.add_pending(OWNER, DAY, None)
     app = make_bot().application('1:test')
-    storage.add_pending(OWNER, date(2026, 12, 13))  # /courts из очереди Telegram: на него ответит свой обработчик
+    storage.add_pending(OWNER, date(2026, 12, 13), None)  # /courts из очереди Telegram: на него ответит свой обработчик
 
     resume, _ = app.job_queue.jobs()
 

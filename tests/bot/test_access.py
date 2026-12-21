@@ -8,9 +8,9 @@ import pytest
 
 from tennis_booking.bot.access import users_keyboard
 from tennis_booking.bot.app import CourtsBot
-from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_day, format_users
+from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_users
 from tennis_booking.storage import UserStatus
-from tests.bot.helpers import DAY, HARD, NOW, OWNER, USER, FakeService, add_users, request, send, slot
+from tests.bot.helpers import DAY, HARD, NOW, OWNER, USER, FakeService, add_users, any_club_answer, request, send, slot
 
 
 def test_start_makes_a_user(make_bot, storage, caplog):
@@ -42,7 +42,7 @@ def test_user_gets_free_slots(make_bot, storage):
     replies = send(make_bot(service).day_checks.courts, USER, ['2026-12-12'])
 
     assert service.days == [DAY]
-    assert replies[-1] == format_day(DAY, service.slots)
+    assert replies[-1] == any_club_answer(DAY, service.slots)
 
 
 @pytest.mark.parametrize('command', ['access.start', 'day_checks.courts', 'access.help', 'watch.status'])

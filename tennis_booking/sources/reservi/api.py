@@ -1,6 +1,6 @@
 """HTTP-клиент API календаря 1С:Фитнес: запрос, повтор, ошибки API.
 
-Разбор ответов — в responses.py, устройство API — в docs/api.md.
+Разбор ответов — в responses.py, устройство API — в docs/reservi.md.
 """
 
 import http.client
@@ -11,7 +11,8 @@ import urllib.request
 
 from tennis_booking.config import ApiSettings
 from tennis_booking.models import Club, Court, Service, Week
-from tennis_booking.responses import ApiError, Json, parse_clubs, parse_courts, parse_services, parse_week
+from tennis_booking.sources import ApiError
+from tennis_booking.sources.reservi.responses import Json, parse_clubs, parse_courts, parse_services, parse_week
 
 HEADERS = {
     'Content-Type': 'text/plain;charset=UTF-8',

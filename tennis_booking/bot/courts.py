@@ -1,9 +1,10 @@
-"""`/courts`: свободные корты на дату и повтор проверок, прерванных остановкой бота."""
+"""`/courts`: свободные корты одного или всех клубов на дату и повтор проверок, прерванных остановкой бота."""
 
 import asyncio
 import logging
 import time
-from datetime import date
+from collections.abc import Callable
+from datetime import date, datetime
 
 from telegram import Bot, Update
 from telegram.error import Forbidden
@@ -11,20 +12,34 @@ from telegram.ext import ContextTypes
 
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
-from tennis_booking.bot_messages import FAILED, day_title, format_day, parse_day, split_message
-from tennis_booking.court_service import CourtService
-from tennis_booking.responses import ApiError
+from tennis_booking.bot_messages import (
+    FAILED,
+    INTERNAL_ERROR,
+    VenueDay,
+    day_title,
+    format_day,
+    parse_courts,
+    split_message,
+)
+from tennis_booking.models import Venue
+from tennis_booking.sources import ApiError, NotOpenYet, Source
 from tennis_booking.storage import PendingCheck, Storage
 
 log = logging.getLogger(__name__)
 
 
 class DayChecks:
-    def __init__(self, service: CourtService, storage: Storage, access: Access, api: ApiQueue) -> None:
-        self.service = service
+    def __init__(
+        self,
+        sources: dict[Venue, tuple[Source, ApiQueue]],
+        now: Callable[[], datetime],
+        storage: Storage,
+        access: Access,
+    ) -> None:
+        self.sources = sources  # площадка → источник и его очередь к API; порядок — порядок разделов ответа
+        self.now = now
         self.storage = storage
         self.access = access
-        self.api = api
         # Чат → дата его идущей /courts: одна проверка на пользователя, чтобы один человек не занял очередь к API.
         # В памяти, а не pending_checks: запись там переживает сбой отправки и заперла бы /courts до рестарта
         self.running: dict[int, date] = {}
@@ -34,7 +49,7 @@ class DayChecks:
             return
         message = update.effective_message
         try:
-            day = parse_day(context.args, today=self.service.now().date())
+            venue, day = parse_courts(context.args, today=self.now().date())
         except ValueError as error:
             log.info('/courts %s: %s', ' '.join(context.args), error)
             await message.reply_text(str(error))
@@ -47,7 +62,7 @@ class DayChecks:
             return
         self.running[chat_id] = day
         try:
-            check = self.storage.add_pending(chat_id, day)
+            check = self.storage.add_pending(chat_id, day, venue)
             await self._check_day(context.bot, check, f'Проверяю {day_title(day)}, это до полуминуты…')
         finally:
             del self.running[chat_id]
@@ -57,7 +72,7 @@ class DayChecks:
 
         Сбой одной проверки не останавливает остальные. Её запись остаётся, и проверка повторится при следующем старте.
         """
-        today = self.service.now().date()
+        today = self.now().date()
         checks = [self._resume(context.bot, check, today) for check in context.job.data]
         for result in await asyncio.gather(*checks, return_exceptions=True):
             if isinstance(result, BaseException):
@@ -102,21 +117,40 @@ class DayChecks:
 
     async def _answer_day(self, bot: Bot, check: PendingCheck, intro: str) -> None:
         await bot.send_message(check.chat_id, intro)
-        log.info('/courts %s: проверяю', check.day)
-        started = time.monotonic()
+        venues = [check.venue] if check.venue else list(self.sources)
         try:
-            slots = await self.api.call(self.service.slots_on, check.day)
-        except (ApiError, OSError) as error:
-            log.warning('/courts %s: ошибка за %.0f с: %s', check.day, time.monotonic() - started, error)
-            texts = [f'Не удалось получить расписание: {error}\nПопробуй позже.']
+            results = await asyncio.gather(*(self._venue_day(venue, check.day) for venue in venues))
         except ValueError as error:  # дата прошла, пока проверка ждала очереди к API
             log.info('/courts %s: %s', check.day, error)
             texts = [str(error)]
         else:
-            log.info('/courts %s: %d слотов за %.0f с', check.day, len(slots), time.monotonic() - started)
-            texts = split_message(format_day(check.day, slots))
+            texts = split_message(format_day(check.day, results))
         if not self.access.allowed(check.chat_id):  # владелец заблокировал, пока шла проверка
             log.info('/courts %s: у пользователя больше нет доступа, ответ не отправляю', check.day)
             return
         for text in texts:
             await bot.send_message(check.chat_id, text)
+
+    async def _venue_day(self, venue: Venue, day: date) -> VenueDay:
+        """Слоты площадки; любой её сбой — в её разделе, чтобы остальные площадки всё равно ответили.
+
+        ValueError — день прошёл, пока проверка ждала очереди: это ответ на весь день, а не раздел площадки.
+        """
+        source, api = self.sources[venue]
+        log.info('/courts %s %s: проверяю', venue, day)
+        started = time.monotonic()
+        try:
+            slots = await api.call(source.slots_on, day)
+        except (ApiError, OSError) as error:
+            log.warning('/courts %s %s: ошибка за %.0f с: %s', venue, day, time.monotonic() - started, error)
+            return VenueDay(venue, [], error=str(error) or type(error).__name__)
+        except NotOpenYet as closed:
+            log.info('/courts %s %s: %s', venue, day, closed)
+            return VenueDay(venue, [], closed_after=closed.last_day)
+        except ValueError:
+            raise
+        except Exception:  # детали — в логе, пользователю они ничего не скажут
+            log.error('/courts %s %s: необработанная ошибка', venue, day, exc_info=True)
+            return VenueDay(venue, [], error=INTERNAL_ERROR)
+        log.info('/courts %s %s: %d слотов за %.0f с', venue, day, len(slots), time.monotonic() - started)
+        return VenueDay(venue, slots)

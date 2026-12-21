@@ -6,11 +6,12 @@ from typing import Any
 
 import pytest
 
-from tennis_booking import api_client
-from tennis_booking.api_client import CalendarApi
 from tennis_booking.config import ApiSettings
-from tennis_booking.responses import ApiError, parse_clubs, parse_week
-from tests.samples import HARD, HARD_COURT_1, HARD_FROM_4, load_fixture
+from tennis_booking.sources import ApiError
+from tennis_booking.sources.reservi import api as api_client
+from tennis_booking.sources.reservi.api import CalendarApi
+from tennis_booking.sources.reservi.responses import parse_clubs, parse_week
+from tests.sources.reservi.samples import HARD, HARD_COURT_1, HARD_FROM_4, load_fixture
 
 
 @pytest.fixture
