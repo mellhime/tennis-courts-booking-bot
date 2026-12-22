@@ -5,8 +5,8 @@ import pytest
 from telegram.error import Forbidden, TimedOut
 
 from tennis_booking.bot.watch import month_to_watch
-from tennis_booking.bot_messages import WatchAttempt, format_month_open, format_status
-from tennis_booking.models import MonthCheck
+from tennis_booking.bot_messages import ClubWatch, WatchAttempt, format_lunda_open, format_month_open, format_status
+from tennis_booking.models import MonthCheck, Venue
 from tennis_booking.sources import ApiError
 from tennis_booking.storage import UserStatus
 from tests.bot.helpers import (
@@ -25,6 +25,14 @@ from tests.bot.helpers import (
 )
 
 JANUARY_SLOT = slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))
+LUNDA_CLOSED = date(2026, 12, 31)  # maxDate Lunda, пока январь не открыт
+
+
+def spartak_status(notified_at, undelivered, last) -> str:
+    """/status с этим «Спартаком»; Lunda ещё не проверялась."""
+    return format_status(
+        JANUARY, [ClubWatch(Venue.SPARTAK, notified_at, undelivered, last), ClubWatch(Venue.LUNDA, None, False, None)]
+    )
 
 
 @pytest.mark.parametrize(
@@ -44,11 +52,11 @@ def test_watch_sends_nothing_while_month_is_closed(make_bot, storage):
     service = FakeService(now=WATCH_DAY)
     bot = make_bot(service)
 
-    assert run_job(bot.watch.watch_next_month) == []
+    assert run_job(bot.watch.watch_next_month, data=Venue.SPARTAK) == []
     assert service.months == [JANUARY]
-    assert storage.notified_at(JANUARY) is None
+    assert storage.notified_at(Venue.SPARTAK, JANUARY) is None
     assert send(bot.watch.status, OWNER) == [
-        format_status(JANUARY, None, False, WatchAttempt(at=WATCH_DAY, month=JANUARY, error=None))
+        spartak_status(None, False, WatchAttempt(at=WATCH_DAY, month=JANUARY, error=None))
     ]
 
 
@@ -56,40 +64,40 @@ def test_watch_notifies_once_when_month_opens(make_bot, storage):
     service = FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT)
     bot = make_bot(service)
 
-    first = run_job(bot.watch.watch_next_month)
-    second = run_job(bot.watch.watch_next_month)
+    first = run_job(bot.watch.watch_next_month, data=Venue.SPARTAK)
+    second = run_job(bot.watch.watch_next_month, data=Venue.SPARTAK)
 
     assert first == [format_month_open(MonthCheck(month=JANUARY, first_slot=JANUARY_SLOT))]
     assert second == []
     assert service.months == [JANUARY]  # после уведомления месяц больше не проверяем
-    assert storage.notified_at(JANUARY) == WATCH_DAY
-    assert send(bot.watch.status, OWNER) == [format_status(JANUARY, WATCH_DAY, False, None)]
+    assert storage.notified_at(Venue.SPARTAK, JANUARY) == WATCH_DAY
+    assert send(bot.watch.status, OWNER) == [spartak_status(WATCH_DAY, False, None)]
 
 
 def test_unsent_notification_is_retried_without_checking_the_month_again(make_bot, storage):
     service = FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT)
     bot = make_bot(service)
 
-    assert run_job(bot.watch.watch_next_month, failures=1) == []
+    assert run_job(bot.watch.watch_next_month, failures=1, data=Venue.SPARTAK) == []
 
-    assert storage.notified_at(JANUARY) == WATCH_DAY
-    assert send(bot.watch.status, OWNER) == [format_status(JANUARY, WATCH_DAY, True, None)]
-    assert run_job(bot.watch.watch_next_month) == [
+    assert storage.notified_at(Venue.SPARTAK, JANUARY) == WATCH_DAY
+    assert send(bot.watch.status, OWNER) == [spartak_status(WATCH_DAY, True, None)]
+    assert run_job(bot.watch.watch_next_month, data=Venue.SPARTAK) == [
         format_month_open(MonthCheck(month=JANUARY, first_slot=JANUARY_SLOT))
     ]
     assert service.months == [JANUARY]  # повтор — из очереди, без запроса к API
-    assert storage.undelivered(JANUARY) == []
+    assert storage.undelivered(Venue.SPARTAK, JANUARY) == []
 
 
 def test_failed_recipient_does_not_block_the_others_and_gets_only_a_retry(make_bot, storage):
     service = FakeService(now=WATCH_DAY)
     bot = make_bot(service)
-    storage.mark_notified(JANUARY, WATCH_DAY, 'Открылась запись на 01.2027.', [OWNER, USER])
+    storage.mark_notified(Venue.SPARTAK, JANUARY, WATCH_DAY, 'Открылась запись на 01.2027.', [OWNER, USER])
     recipients = Recipients(errors={OWNER: [TimedOut()]})  # первому в очереди отправка падает один раз
 
     asyncio.run(bot.watch.watch_next_month(recipients.context))
     assert recipients.received == [USER]
-    assert [delivery.chat_id for delivery in storage.undelivered(JANUARY)] == [OWNER]
+    assert [delivery.chat_id for delivery in storage.undelivered(Venue.SPARTAK, JANUARY)] == [OWNER]
 
     asyncio.run(bot.watch.watch_next_month(recipients.context))
     assert recipients.received == [USER, OWNER]  # второму — без дубля
@@ -114,7 +122,7 @@ def test_recipient_who_blocked_the_bot_leaves_and_is_not_retried(make_bot, stora
     asyncio.run(bot.watch.watch_next_month(recipients.context))
 
     assert recipients.received == [OWNER]
-    assert storage.undelivered(JANUARY) == []
+    assert storage.undelivered(Venue.SPARTAK, JANUARY) == []
     assert storage.user_status(USER) is UserStatus.LEFT
 
 
@@ -134,12 +142,11 @@ def test_unexpected_watch_error_is_reported_by_status(make_bot, storage):
     bot = make_bot(FakeService(now=WATCH_DAY, error=ValueError('Expecting value: line 1 column 1 (char 0)')))
 
     with pytest.raises(ValueError):  # в лог с трейсбеком — через on_error
-        run_job(bot.watch.watch_next_month)
+        run_job(bot.watch.watch_next_month, data=Venue.SPARTAK)
 
-    assert storage.notified_at(JANUARY) is None
+    assert storage.notified_at(Venue.SPARTAK, JANUARY) is None
     assert send(bot.watch.status, OWNER) == [
-        format_status(
-            JANUARY,
+        spartak_status(
             None,
             False,
             WatchAttempt(at=WATCH_DAY, month=JANUARY, error='Expecting value: line 1 column 1 (char 0)'),
@@ -150,12 +157,50 @@ def test_unexpected_watch_error_is_reported_by_status(make_bot, storage):
 def test_watch_api_error_is_not_a_notification(make_bot, storage, caplog):
     bot = make_bot(FakeService(now=WATCH_DAY, error=ApiError('1C: Сервер временно не доступен')))
 
-    assert run_job(bot.watch.watch_next_month) == []
-    assert storage.notified_at(JANUARY) is None
+    assert run_job(bot.watch.watch_next_month, data=Venue.SPARTAK) == []
+    assert storage.notified_at(Venue.SPARTAK, JANUARY) is None
     [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
     assert 'Сервер временно не доступен' in warning.getMessage()
     assert send(bot.watch.status, OWNER) == [
-        format_status(
-            JANUARY, None, False, WatchAttempt(at=WATCH_DAY, month=JANUARY, error='1C: Сервер временно не доступен')
-        )
+        spartak_status(None, False, WatchAttempt(at=WATCH_DAY, month=JANUARY, error='1C: Сервер временно не доступен'))
+    ]
+
+
+def lunda_status(notified_at, last) -> str:
+    """/status с этой Lunda; «Спартак» ещё не проверялся."""
+    return format_status(
+        JANUARY, [ClubWatch(Venue.SPARTAK, None, False, None), ClubWatch(Venue.LUNDA, notified_at, False, last)]
+    )
+
+
+def test_lunda_closed_while_its_last_day_is_in_this_month(make_bot, storage):
+    bot = make_bot(FakeService(now=WATCH_DAY), lunda=FakeService(last=LUNDA_CLOSED))
+
+    assert run_job(bot.watch.watch_next_month, data=Venue.LUNDA) == []
+    assert storage.notified_at(Venue.LUNDA, JANUARY) is None
+    assert send(bot.watch.status, OWNER) == [lunda_status(None, WatchAttempt(at=WATCH_DAY, month=JANUARY, error=None))]
+
+
+def test_lunda_notifies_once_when_its_last_day_moves_into_next_month(make_bot, storage):
+    service = FakeService(now=WATCH_DAY)
+    bot = make_bot(service, lunda=FakeService(last=date(2027, 1, 31)))
+
+    first = run_job(bot.watch.watch_next_month, data=Venue.LUNDA)
+    second = run_job(bot.watch.watch_next_month, data=Venue.LUNDA)
+
+    assert first == [format_lunda_open(JANUARY, date(2027, 1, 31))]
+    assert second == []
+    assert service.months == []  # «Спартак» — своей задачей
+    assert storage.notified_at(Venue.LUNDA, JANUARY) == WATCH_DAY
+    assert storage.notified_at(Venue.SPARTAK, JANUARY) is None
+    assert send(bot.watch.status, OWNER) == [lunda_status(WATCH_DAY, None)]
+
+
+def test_lunda_api_error_is_not_a_notification(make_bot, storage):
+    bot = make_bot(FakeService(now=WATCH_DAY), lunda=FakeService(error=ApiError('Lunda: HTTP 502')))
+
+    assert run_job(bot.watch.watch_next_month, data=Venue.LUNDA) == []
+    assert storage.notified_at(Venue.LUNDA, JANUARY) is None
+    assert send(bot.watch.status, OWNER) == [
+        lunda_status(None, WatchAttempt(at=WATCH_DAY, month=JANUARY, error='Lunda: HTTP 502'))
     ]

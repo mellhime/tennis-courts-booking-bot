@@ -164,10 +164,11 @@ def send(
 class Recipients:
     """Бот для рассылки уведомления: `received` — кому ушло, `errors` — чем по очереди падает отправка в чат."""
 
-    def __init__(self, errors: dict[int, list[Exception]] | None = None) -> None:
+    def __init__(self, errors: dict[int, list[Exception]] | None = None, venue: Venue = Venue.SPARTAK) -> None:
         self.errors = errors or {}
         self.received: list[int] = []
-        self.context = SimpleNamespace(bot=SimpleNamespace(send_message=self._send), job=None)
+        bot = SimpleNamespace(send_message=self._send)
+        self.context = SimpleNamespace(bot=bot, job=SimpleNamespace(data=venue))  # контекст задачи слежения за клубом
 
     async def _send(self, chat_id: int, text: str) -> None:
         if self.errors.get(chat_id):

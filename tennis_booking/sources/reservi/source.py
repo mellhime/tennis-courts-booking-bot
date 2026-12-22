@@ -27,7 +27,8 @@ def cheapest_tariff(services: list[Service]) -> Service:
 
 
 class ReserviSource:
-    """`Source` ТЦ «Спартак»; проверка месяца — только у него: запись здесь открывают сразу на месяц."""
+    """`Source` ТЦ «Спартак»; `check_month` — только у него: последнего дня записи API не сообщает, и открыт ли месяц,
+    видно лишь по свободным слотам. У Lunda для этого есть `maxDate`."""
 
     def __init__(self, api: CalendarApi, now: Callable[[], datetime] = moscow_now) -> None:
         self.api = api

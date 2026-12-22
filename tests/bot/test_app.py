@@ -12,6 +12,7 @@ from telegram.error import NetworkError
 from tennis_booking.bot.app import CONNECT_RETRIES, telegram_request
 from tennis_booking.bot.watch import WATCH_INTERVAL
 from tennis_booking.bot_messages import FAILED
+from tennis_booking.models import Venue
 from tests.bot.helpers import DAY, JANUARY, NOW, OWNER, USER, WATCH_DAY, Chat, SlowService, send
 
 
@@ -33,8 +34,10 @@ def test_api_is_called_by_one_check_at_a_time(make_bot, storage):
     bot = make_bot(service)
 
     async def start() -> None:  # как после рестарта: повтор проверок и проверка месяца одновременно
-        context = SimpleNamespace(bot=Chat(OWNER).bot, job=SimpleNamespace(data=storage.pending()))
-        await asyncio.gather(bot.day_checks.resume_pending(context), bot.watch.watch_next_month(context))
+        bot_api = Chat(OWNER).bot
+        resume = SimpleNamespace(bot=bot_api, job=SimpleNamespace(data=storage.pending()))
+        watch = SimpleNamespace(bot=bot_api, job=SimpleNamespace(data=Venue.SPARTAK))
+        await asyncio.gather(bot.day_checks.resume_pending(resume), bot.watch.watch_next_month(watch))
 
     asyncio.run(start())
 
@@ -52,20 +55,25 @@ def test_job_error_without_update_is_only_logged(make_bot, caplog):
 
 def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make_bot):
     app = make_bot().application('1:test')
-    resume, watch = app.job_queue.jobs()
+    resume, *watches = app.job_queue.jobs()
 
-    async def start() -> datetime:
+    async def start() -> list[datetime]:
         await app.job_queue.start()  # в боте — после getMe и deleteWebhook, через секунды после регистрации
-        first_watch = watch.next_t
+        first_watches = [watch.next_t for watch in watches]
         await app.job_queue.stop()
-        return first_watch
+        return first_watches
 
-    first_watch = asyncio.run(start())
+    first_watches = asyncio.run(start())
 
-    assert [resume.name, watch.name] == ['resume_pending', 'watch_next_month']
-    assert resume.job.misfire_grace_time is None and watch.job.misfire_grace_time is None  # опоздание не пропуск
-    assert first_watch <= datetime.now(UTC)
-    assert watch.job.trigger.interval == WATCH_INTERVAL
+    assert resume.name == 'resume_pending'
+    assert [(watch.name, watch.data) for watch in watches] == [
+        ('watch_next_month spartak', Venue.SPARTAK),  # своя задача на клуб: долгий «Спартак» не держит Lunda
+        ('watch_next_month lunda', Venue.LUNDA),
+    ]
+    for job in [resume, *watches]:
+        assert job.job.misfire_grace_time is None  # опоздание не пропуск
+    assert all(first <= datetime.now(UTC) for first in first_watches)
+    assert all(watch.job.trigger.interval == WATCH_INTERVAL for watch in watches)
 
 
 def test_restart_repeats_only_checks_interrupted_before_the_start(make_bot, storage):
@@ -73,7 +81,7 @@ def test_restart_repeats_only_checks_interrupted_before_the_start(make_bot, stor
     app = make_bot().application('1:test')
     storage.add_pending(OWNER, date(2026, 12, 13), None)  # /courts из очереди Telegram: на него ответит свой обработчик
 
-    resume, _ = app.job_queue.jobs()
+    resume, *_ = app.job_queue.jobs()
 
     assert resume.data == [interrupted]
 

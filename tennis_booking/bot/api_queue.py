@@ -12,7 +12,8 @@ class ApiQueue:
     async def call[T](self, method: Callable[[date], T], arg: date) -> T:
         """Путь проверок расписания к API: по одной за раз, в потоке — клиент синхронный и блокировал бы бота.
 
-        Мимо очереди — только последний день записи для календаря (DayChecks._send_calendar).
+        Мимо очереди — только последний день записи: для календаря (DayChecks._send_calendar) и для слежения за
+        месяцем Lunda (MonthWatch._opened).
         """
         async with self._lock:
             return await asyncio.to_thread(method, arg)

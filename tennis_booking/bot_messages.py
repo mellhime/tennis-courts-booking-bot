@@ -19,15 +19,13 @@ VENUE_TITLES = {Venue.SPARTAK: 'Спартак', Venue.LUNDA: 'Lunda'}
 NO_SLOTS = {Venue.SPARTAK: 'всё занято или запись ещё не открыта', Venue.LUNDA: 'всё занято'}
 HELP = (
     'Свободные корты ТЦ «Спартак» и стадиона «Связист» (Lunda) по самому дешёвому тарифу. Раз в час проверяю '
-    'следующий месяц в «Спартаке» и пишу, когда открылась запись.\n\n'
-    'Кнопки внизу: клуб — календарь, в нём выбери дату; «Любой клуб» — оба клуба сразу. «Статус» — как /status.\n\n'
-    '/courts — свободные корты обоих клубов: выбери дату в календаре. Одного клуба: /courts spartak или '
-    '/courts lunda. Дату можно написать сразу: /courts 2026-12-12 или /courts lunda 2026-12-12. Если запись на '
-    'дату ещё не открыта, скажу, дальше какого дня её пока нет. Ответ — обычно до полуминуты.\n'
-    '/status — слежу ли за записью на следующий месяц в «Спартаке» и чем кончилась последняя проверка.\n'
-    '/help — эта справка.'
+    'следующий месяц в обоих клубах и пишу, когда открылась запись.\n\n'
+    'Кнопки внизу:\n'
+    '«Спартак», «Lunda» или «Любой клуб» — календарь, в нём выбери дату. Ответ — обычно до полуминуты.\n'
+    '«Статус» — открылась ли запись на следующий месяц и чем кончилась последняя проверка.\n'
+    '«Справка» — эта справка.'
 )
-OWNER_HELP = HELP + '\n/users — пользователи бота, блокировка и разблокировка.'
+OWNER_HELP = HELP + '\n\n/users — пользователи бота, блокировка и разблокировка.'
 DENIED = 'Доступ к боту закрыт.'
 START_FIRST = 'Чтобы пользоваться ботом, отправь /start.'
 FAILED = 'Что-то сломалось, попробуй ещё раз.'
@@ -56,7 +54,17 @@ class WatchAttempt:
 
     at: datetime
     month: date
-    error: str | None  # None — проверка прошла, слотов нет (открытый месяц виден по уведомлению в Storage)
+    error: str | None  # None — проверка прошла, запись не открыта (открытый месяц виден по уведомлению в Storage)
+
+
+@dataclass(frozen=True)
+class ClubWatch:
+    """Слежение за следующим месяцем одного клуба, для /status."""
+
+    venue: Venue
+    notified_at: datetime | None  # когда бот увидел, что запись открыта
+    undelivered: bool  # уведомление этому чату ещё не ушло
+    last: WatchAttempt | None  # последняя проверка этого процесса
 
 
 def parse_courts(args: list[str], today: date) -> tuple[Venue | None, date | None]:
@@ -98,10 +106,18 @@ def calendar_title(venue: Venue | None) -> str:
 def format_month_open(result: MonthCheck) -> str:
     slot = result.first_slot
     return (
-        f'Открылась запись на {result.month:%m.%Y}.\n'
+        f'{VENUE_TITLES[Venue.SPARTAK]}: открылась запись на {result.month:%m.%Y}.\n'
         f'Первый найденный свободный слот: {day_title(slot.starts_at.date())} {slot.starts_at:%H:%M}, '
         f'{slot.court.club.title}, {slot.court.title} — {slot.price}₽ ({slot.court.service.title})\n'
         f'Все слоты на этот день: /courts {Venue.SPARTAK} {slot.starts_at:%Y-%m-%d}'
+    )
+
+
+def format_lunda_open(month: date, last_day: date) -> str:
+    """У Lunda открытый месяц — её `maxDate` в нём: запись открыта до этого дня."""
+    return (
+        f'{VENUE_TITLES[Venue.LUNDA]}: открылась запись на {month:%m.%Y} — до {last_day:%d.%m}.\n'
+        f'Выбери дату: /courts {Venue.LUNDA}'
     )
 
 
@@ -151,21 +167,22 @@ def split_message(text: str) -> list[str]:
     return chunks
 
 
-def format_status(month: date, notified_at: datetime | None, undelivered: bool, last: WatchAttempt | None) -> str:
-    """Ответ /status: `month` — что проверяется, `last` — последняя проверка этого процесса.
-
-    `notified_at` — когда бот увидел, что запись открыта; `undelivered` — уведомление этому чату ещё не ушло.
-    """
-    if notified_at:
-        text = f'Запись на {month:%m.%Y} открыта — заметил {notified_at:%d.%m %H:%M}.'
-        return text + ('\nУведомление тебе не ушло, повторю через час.' if undelivered else '')
-    lines = [f'Слежу за записью на {month:%m.%Y}, проверяю раз в час.']
-    if last is None or last.month != month:
-        lines.append('Проверка идёт, результата ещё нет.')
-    elif last.error:
-        lines.append(f'Последняя проверка {last.at:%d.%m %H:%M} не удалась: {last.error}')
-    else:
-        lines.append(f'Последняя проверка {last.at:%d.%m %H:%M}: свободных слотов нет.')
+def format_status(month: date, clubs: list[ClubWatch]) -> str:
+    """Ответ /status: `month` — что проверяется, по строке на клуб."""
+    lines = [f'Запись на {month:%m.%Y}:']
+    for club in clubs:
+        title, last = VENUE_TITLES[club.venue], club.last
+        if club.notified_at:
+            line = f'{title}: открыта — заметил {club.notified_at:%d.%m %H:%M}.'
+            if club.undelivered:
+                line += ' Уведомление тебе не ушло, повторю через час.'
+        elif last is None or last.month != month:
+            line = f'{title}: проверяю раз в час, результата ещё нет.'
+        elif last.error:
+            line = f'{title}: проверяю раз в час, последняя проверка {last.at:%d.%m %H:%M} не удалась: {last.error}'
+        else:
+            line = f'{title}: проверяю раз в час, последняя проверка {last.at:%d.%m %H:%M} — ещё не открыта.'
+        lines.append(line)
     return '\n'.join(lines)
 
 

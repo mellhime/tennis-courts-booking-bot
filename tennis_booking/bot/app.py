@@ -61,7 +61,7 @@ class CourtsBot:
         self.access = Access(now, storage, owner_chat_id)
         sources = {Venue.SPARTAK: (reservi, reservi_api), Venue.LUNDA: (lunda, ApiQueue())}
         self.day_checks = DayChecks(sources, now, storage, self.access)
-        self.watch = MonthWatch(reservi, now, storage, self.access, reservi_api)
+        self.watch = MonthWatch(reservi, lunda, now, storage, self.access, reservi_api)
 
     def application(self, token: str) -> Application:
         app = (
@@ -100,9 +100,14 @@ class CourtsBot:
         # Список до старта polling: иначе /courts из очереди Telegram попал бы и в повтор — ответ пришёл бы дважды
         jobs.run_once(self.day_checks.resume_pending, when=0, data=self.storage.pending())  # в фоне — polling не ждёт
         # Не first=0: интервал отсчитывается от регистрации, и первый запуск ушёл бы на час
-        jobs.run_repeating(
-            self.watch.watch_next_month, interval=WATCH_INTERVAL, job_kwargs={'next_run_time': datetime.now(UTC)}
-        )
+        for venue in Venue:
+            jobs.run_repeating(
+                self.watch.watch_next_month,
+                interval=WATCH_INTERVAL,
+                data=venue,
+                name=f'watch_next_month {venue}',
+                job_kwargs={'next_run_time': datetime.now(UTC)},
+            )
         return app
 
     async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:

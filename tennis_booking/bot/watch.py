@@ -1,5 +1,7 @@
-"""Слежение за записью на следующий месяц: проверка раз в час, рассылка уведомления об открытии и `/status`."""
+"""Слежение за записью на следующий месяц в каждом клубе: проверка раз в час, рассылка уведомления об открытии и
+`/status`."""
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -11,28 +13,36 @@ from telegram.ext import ContextTypes
 
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
-from tennis_booking.bot_messages import WatchAttempt, format_month_open, format_status
+from tennis_booking.bot_messages import ClubWatch, WatchAttempt, format_lunda_open, format_month_open, format_status
 from tennis_booking.dates import next_month
-from tennis_booking.models import MonthCheck
-from tennis_booking.sources import ApiError
+from tennis_booking.models import Venue
+from tennis_booking.sources import ApiError, Source
 from tennis_booking.sources.reservi.source import ReserviSource
 from tennis_booking.storage import Storage
 
-WATCH_INTERVAL = timedelta(hours=1)  # проверка закрытого месяца — 80 запросов, около минуты
+# Закрытый месяц «Спартака» — 80 запросов, около минуты; у Lunda — один запрос maxDate
+WATCH_INTERVAL = timedelta(hours=1)
 
 log = logging.getLogger(__name__)
 
 
 class MonthWatch:
     def __init__(
-        self, reservi: ReserviSource, now: Callable[[], datetime], storage: Storage, access: Access, api: ApiQueue
+        self,
+        reservi: ReserviSource,
+        lunda: Source,
+        now: Callable[[], datetime],
+        storage: Storage,
+        access: Access,
+        api: ApiQueue,
     ) -> None:
-        self.reservi = reservi  # «открытие месяца» есть только у «Спартака»
+        self.reservi = reservi
+        self.lunda = lunda
         self.now = now
         self.storage = storage
         self.access = access
-        self.api = api
-        self.last_watch: WatchAttempt | None = None
+        self.api = api  # очередь reservi, общая с проверками дня
+        self.last_watch: dict[Venue, WatchAttempt] = {}
 
     async def status(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self.access.can_use_bot(update):
@@ -40,49 +50,68 @@ class MonthWatch:
         log.info('/status')
         month = month_to_watch(self.now().date())
         chat_id = update.effective_chat.id
-        undelivered = any(delivery.chat_id == chat_id for delivery in self.storage.undelivered(month))
-        text = format_status(month, self.storage.notified_at(month), undelivered, self.last_watch)
-        await update.effective_message.reply_text(text)
+        clubs = [
+            ClubWatch(
+                venue=venue,
+                notified_at=self.storage.notified_at(venue, month),
+                undelivered=any(delivery.chat_id == chat_id for delivery in self.storage.undelivered(venue, month)),
+                last=self.last_watch.get(venue),
+            )
+            for venue in Venue
+        ]
+        await update.effective_message.reply_text(format_status(month, clubs))
 
     async def watch_next_month(self, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Ищет слот в следующем месяце; когда запись открылась — один раз уведомляет каждого получателя.
+        """Задача на клуб `context.job.data`: когда запись на следующий месяц открылась — один раз уведомляет каждого
+        получателя. У каждого клуба своя задача: долгая или упавшая проверка «Спартака» не задерживает Lunda.
 
         Неушедшие уведомления лежат в Storage и повторяются при следующем запуске, уже без запроса к API.
         """
+        venue = context.job.data
         month = month_to_watch(self.now().date())
-        if self.storage.notified_at(month) is None:
-            result = await self._check_month(month)
-            if not (result and result.is_open):
+        if self.storage.notified_at(venue, month) is None:
+            message = await self._check_month(venue, month)
+            if message is None:
                 return
-            self.storage.mark_notified(month, self.now(), format_month_open(result), self.access.recipients())
-        await self._deliver(context.bot, month)
+            self.storage.mark_notified(venue, month, self.now(), message, self.access.recipients())
+        await self._deliver(context.bot, venue, month)
 
-    async def _check_month(self, month: date) -> MonthCheck | None:
-        """Проверка месяца с записью результата для /status; None — ошибка API, повтор через час."""
-        label = f'{month:%Y-%m}'
+    async def _check_month(self, venue: Venue, month: date) -> str | None:
+        """Проверка месяца с записью результата для /status. Уведомление, если запись открыта; None — не открыта или
+        ошибка API, повтор через час."""
+        label = f'{month:%Y-%m} {venue}'
         log.info('Проверка %s: начинаю', label)
         started = time.monotonic()
         try:
-            result = await self.api.call(self.reservi.check_month, month)
+            message = await self._opened(venue, month)
         except (ApiError, OSError) as error:  # не значит, что записи нет: повторим через час
             log.warning('Проверка %s: ошибка за %.0f с: %s', label, time.monotonic() - started, error)
-            self.last_watch = WatchAttempt(at=self.now(), month=month, error=str(error))
+            self.last_watch[venue] = WatchAttempt(at=self.now(), month=month, error=str(error))
             return None
         except Exception as error:  # /status не должен показывать прошлую проверку
-            self.last_watch = WatchAttempt(at=self.now(), month=month, error=str(error) or type(error).__name__)
+            self.last_watch[venue] = WatchAttempt(at=self.now(), month=month, error=str(error) or type(error).__name__)
             raise
         elapsed = time.monotonic() - started
-        if result.is_open:
+        if message:
             log.info('Проверка %s: запись открыта за %.0f с', label, elapsed)
         else:
-            log.info('Проверка %s: слотов нет за %.0f с', label, elapsed)
-            self.last_watch = WatchAttempt(at=self.now(), month=month, error=None)
-        return result
+            log.info('Проверка %s: запись не открыта за %.0f с', label, elapsed)
+            self.last_watch[venue] = WatchAttempt(at=self.now(), month=month, error=None)
+        return message
 
-    async def _deliver(self, bot: Bot, month: date) -> None:
-        """Отправляет неушедшие уведомления о `month`. Сбой у одного получателя не мешает остальным."""
-        label = f'{month:%Y-%m}'
-        deliveries = self.storage.undelivered(month)
+    async def _opened(self, venue: Venue, month: date) -> str | None:
+        """Уведомление об открытии `month` в клубе; None — не открыт. «Спартак» открыт, когда в месяце нашёлся
+        свободный слот; Lunda — когда её последний день записи (`maxDate`) уже в этом месяце."""
+        if venue is Venue.SPARTAK:
+            result = await self.api.call(self.reservi.check_month, month)
+            return format_month_open(result) if result.is_open else None
+        last_day = await asyncio.to_thread(self.lunda.last_day)  # один быстрый запрос — мимо очереди, как календарь
+        return format_lunda_open(month, last_day) if last_day >= month else None
+
+    async def _deliver(self, bot: Bot, venue: Venue, month: date) -> None:
+        """Отправляет неушедшие уведомления о `month` клуба. Сбой у одного получателя не мешает остальным."""
+        label = f'{month:%Y-%m} {venue}'
+        deliveries = self.storage.undelivered(venue, month)
         sent = 0
         for delivery in deliveries:
             try:
@@ -94,7 +123,7 @@ class MonthWatch:
             except TelegramError as error:
                 log.warning('Уведомление о %s не ушло, повторю через час: %s', label, error)
                 continue
-            self.storage.mark_delivered(month, delivery.chat_id)
+            self.storage.mark_delivered(venue, month, delivery.chat_id)
         if deliveries:
             log.info('Уведомление о %s: отправлено %d из %d', label, sent, len(deliveries))
 

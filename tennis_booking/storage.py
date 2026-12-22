@@ -15,15 +15,18 @@ CREATE TABLE IF NOT EXISTS users (  -- все, кто писал боту, кр�
     status TEXT NOT NULL,           -- UserStatus
     joined_at TEXT NOT NULL         -- московское время, YYYY-MM-DD HH:MM:SS
 );
-CREATE TABLE IF NOT EXISTS notified_months (  -- месяц открыт, уведомление разослано (или ждёт в deliveries)
-    month TEXT PRIMARY KEY,     -- YYYY-MM
-    notified_at TEXT NOT NULL   -- московское время, YYYY-MM-DD HH:MM:SS
+CREATE TABLE IF NOT EXISTS notified_months (  -- месяц клуба открыт, уведомление разослано (или ждёт в deliveries)
+    venue TEXT NOT NULL,        -- Venue
+    month TEXT NOT NULL,        -- YYYY-MM
+    notified_at TEXT NOT NULL,  -- московское время, YYYY-MM-DD HH:MM:SS
+    PRIMARY KEY (venue, month)
 );
 CREATE TABLE IF NOT EXISTS deliveries (  -- уведомление, которое получателю ещё не ушло; строка живёт до отправки
+    venue TEXT NOT NULL,        -- Venue
     month TEXT NOT NULL,        -- YYYY-MM
     chat_id INTEGER NOT NULL,
     message TEXT NOT NULL,
-    PRIMARY KEY (month, chat_id)
+    PRIMARY KEY (venue, month, chat_id)
 );
 CREATE TABLE IF NOT EXISTS pending_checks (  -- /courts, на который ещё не ответили; строка живёт только до ответа
     id INTEGER PRIMARY KEY,
@@ -66,24 +69,41 @@ class Delivery:
 class Storage:
     def __init__(self, path: Path) -> None:
         self._db = sqlite3.connect(path)
-        with self._db:
-            self._db.executescript(SCHEMA)
-            columns = {row[1] for row in self._db.execute('PRAGMA table_info(pending_checks)')}
-            if 'venue' not in columns:  # база 0.1.0; её прерванные проверки повторятся по всем клубам
-                self._db.execute('ALTER TABLE pending_checks ADD COLUMN venue TEXT')
+        with self._db:  # сбой посреди скрипта — откат: старые таблицы остаются как были
+            self._db.executescript(self._migration())
+
+    def _migration(self) -> str:
+        """Схема и перенос базы прошлых версий одной транзакцией. Таблицы без `venue` — из баз до наблюдения за Lunda:
+        уведомления в них — о «Спартаке», прерванные проверки повторятся по всем клубам."""
+        before, after = [], []
+        for table, columns in (('notified_months', 'month, notified_at'), ('deliveries', 'month, chat_id, message')):
+            if self._lacks_venue(table):
+                before.append(f'ALTER TABLE {table} RENAME TO old_{table};')
+                after.append(
+                    f"INSERT INTO {table} (venue, {columns}) SELECT '{Venue.SPARTAK}', {columns} FROM old_{table};"
+                    f'DROP TABLE old_{table};'
+                )
+        if self._lacks_venue('pending_checks'):
+            after.append('ALTER TABLE pending_checks ADD COLUMN venue TEXT;')
+        return '\n'.join(['BEGIN;', *before, SCHEMA, *after, 'COMMIT;'])
+
+    def _lacks_venue(self, table: str) -> bool:
+        """Таблица есть, а колонки `venue` в ней нет."""
+        columns = {row[1] for row in self._db.execute(f'PRAGMA table_info({table})')}
+        return bool(columns) and 'venue' not in columns
 
     def close(self) -> None:
         self._db.close()
 
-    def notified_at(self, month: date) -> datetime | None:
-        """Когда бот увидел, что запись на `month` (любое число месяца) открыта; None — ещё не открыта."""
+    def notified_at(self, venue: Venue, month: date) -> datetime | None:
+        """Когда бот увидел, что запись в клубе на `month` (любое число месяца) открыта; None — ещё не открыта."""
         row = self._db.execute(
-            'SELECT notified_at FROM notified_months WHERE month = ?', (_month_key(month),)
+            'SELECT notified_at FROM notified_months WHERE venue = ? AND month = ?', (venue, _month_key(month))
         ).fetchone()
         return datetime.strptime(row[0], TIMESTAMP) if row else None
 
-    def mark_notified(self, month: date, at: datetime, message: str, chat_ids: list[int]) -> None:
-        """Отмечает месяц открытым и ставит уведомление `message` каждому из `chat_ids` в очередь отправки.
+    def mark_notified(self, venue: Venue, month: date, at: datetime, message: str, chat_ids: list[int]) -> None:
+        """Отмечает месяц клуба открытым и ставит уведомление `message` каждому из `chat_ids` в очередь отправки.
 
         Получатели — те, кто есть сейчас: кто появится позже, уведомление об этом месяце не получит. Повторная отметка
         того же месяца ничего не меняет.
@@ -91,25 +111,30 @@ class Storage:
         key = _month_key(month)
         with self._db:
             cursor = self._db.execute(
-                'INSERT OR IGNORE INTO notified_months (month, notified_at) VALUES (?, ?)', (key, f'{at:{TIMESTAMP}}')
+                'INSERT OR IGNORE INTO notified_months (venue, month, notified_at) VALUES (?, ?, ?)',
+                (venue, key, f'{at:{TIMESTAMP}}'),
             )
             if cursor.rowcount:
-                # Неушедшие уведомления о прошлых месяцах устарели, а в них Telegram ID
+                # Неушедшие уведомления о прошлых месяцах любого клуба устарели, а в них Telegram ID
                 self._db.execute('DELETE FROM deliveries WHERE month != ?', (key,))
                 self._db.executemany(
-                    'INSERT INTO deliveries (month, chat_id, message) VALUES (?, ?, ?)',
-                    [(key, chat_id, message) for chat_id in chat_ids],
+                    'INSERT INTO deliveries (venue, month, chat_id, message) VALUES (?, ?, ?, ?)',
+                    [(venue, key, chat_id, message) for chat_id in chat_ids],
                 )
 
-    def undelivered(self, month: date) -> list[Delivery]:
+    def undelivered(self, venue: Venue, month: date) -> list[Delivery]:
         rows = self._db.execute(
-            'SELECT chat_id, message FROM deliveries WHERE month = ? ORDER BY chat_id', (_month_key(month),)
+            'SELECT chat_id, message FROM deliveries WHERE venue = ? AND month = ? ORDER BY chat_id',
+            (venue, _month_key(month)),
         ).fetchall()
         return [Delivery(chat_id=chat_id, message=message) for chat_id, message in rows]
 
-    def mark_delivered(self, month: date, chat_id: int) -> None:
+    def mark_delivered(self, venue: Venue, month: date, chat_id: int) -> None:
         with self._db:
-            self._db.execute('DELETE FROM deliveries WHERE month = ? AND chat_id = ?', (_month_key(month), chat_id))
+            self._db.execute(
+                'DELETE FROM deliveries WHERE venue = ? AND month = ? AND chat_id = ?',
+                (venue, _month_key(month), chat_id),
+            )
 
     def user_status(self, chat_id: int) -> UserStatus | None:
         row = self._db.execute('SELECT status FROM users WHERE chat_id = ?', (chat_id,)).fetchone()

@@ -5,9 +5,11 @@ import pytest
 from tennis_booking.bot_messages import (
     TELEGRAM_LIMIT,
     USERS_PER_PAGE,
+    ClubWatch,
     VenueDay,
     WatchAttempt,
     format_day,
+    format_lunda_open,
     format_month_open,
     format_status,
     format_users,
@@ -114,9 +116,15 @@ def test_format_month_open():
     first_slot = slot(HARD, 'Корт №1', 10, day=date(2027, 1, 3))
 
     assert format_month_open(MonthCheck(month=JANUARY, first_slot=first_slot)) == (
-        'Открылась запись на 01.2027.\n'
+        'Спартак: открылась запись на 01.2027.\n'
         'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽ (до N человек)\n'
         'Все слоты на этот день: /courts spartak 2027-01-03'
+    )
+
+
+def test_format_lunda_open():
+    assert format_lunda_open(JANUARY, date(2027, 1, 31)) == (
+        'Lunda: открылась запись на 01.2027 — до 31.01.\nВыбери дату: /courts lunda'
     )
 
 
@@ -130,50 +138,43 @@ def test_split_message_keeps_lines_and_limit():
     assert '\n'.join(chunks) == text
 
 
+NOTICED = datetime(2026, 12, 21, 14, 5)
+CHECKED = datetime(2026, 12, 20, 10, 3)
+
+
 @pytest.mark.parametrize(
-    ('month', 'notified_at', 'undelivered', 'last', 'text'),
+    ('club', 'line'),
     [
-        (JANUARY, datetime(2026, 12, 21, 14, 5), False, None, 'Запись на 01.2027 открыта — заметил 21.12 14:05.'),
+        (ClubWatch(Venue.SPARTAK, NOTICED, False, None), 'Спартак: открыта — заметил 21.12 14:05.'),
         (
-            JANUARY,
-            datetime(2026, 12, 21, 14, 5),
-            True,
-            None,
-            'Запись на 01.2027 открыта — заметил 21.12 14:05.\nУведомление тебе не ушло, повторю через час.',
+            ClubWatch(Venue.LUNDA, NOTICED, True, None),
+            'Lunda: открыта — заметил 21.12 14:05. Уведомление тебе не ушло, повторю через час.',
+        ),
+        (ClubWatch(Venue.SPARTAK, None, False, None), 'Спартак: проверяю раз в час, результата ещё нет.'),
+        (
+            ClubWatch(Venue.LUNDA, None, False, WatchAttempt(at=CHECKED, month=JANUARY, error=None)),
+            'Lunda: проверяю раз в час, последняя проверка 20.12 10:03 — ещё не открыта.',
         ),
         (
-            JANUARY,
-            None,
-            False,
-            None,
-            'Слежу за записью на 01.2027, проверяю раз в час.\nПроверка идёт, результата ещё нет.',
-        ),
-        (
-            JANUARY,
-            None,
-            False,
-            WatchAttempt(at=datetime(2026, 12, 20, 10, 3), month=JANUARY, error=None),
-            'Слежу за записью на 01.2027, проверяю раз в час.\nПоследняя проверка 20.12 10:03: свободных слотов нет.',
-        ),
-        (
-            JANUARY,
-            None,
-            False,
-            WatchAttempt(at=datetime(2026, 12, 20, 10, 3), month=JANUARY, error='1C: Сервер временно не доступен'),
-            'Слежу за записью на 01.2027, проверяю раз в час.\n'
-            'Последняя проверка 20.12 10:03 не удалась: 1C: Сервер временно не доступен',
+            ClubWatch(Venue.SPARTAK, None, False, WatchAttempt(CHECKED, JANUARY, '1C: Сервер временно не доступен')),
+            'Спартак: проверяю раз в час, последняя проверка 20.12 10:03 не удалась: 1C: Сервер временно не доступен',
         ),
         (  # проверка прошлого месяца к текущему не относится
-            date(2027, 2, 1),
-            None,
-            False,
-            WatchAttempt(at=datetime(2026, 12, 31, 23, 3), month=JANUARY, error=None),
-            'Слежу за записью на 02.2027, проверяю раз в час.\nПроверка идёт, результата ещё нет.',
+            ClubWatch(Venue.SPARTAK, None, False, WatchAttempt(at=CHECKED, month=date(2026, 12, 1), error=None)),
+            'Спартак: проверяю раз в час, результата ещё нет.',
         ),
     ],
 )
-def test_format_status(month, notified_at, undelivered, last, text):
-    assert format_status(month, notified_at, undelivered, last) == text
+def test_format_status_line_of_a_club(club, line):
+    assert format_status(JANUARY, [club]) == f'Запись на 01.2027:\n{line}'
+
+
+def test_format_status_has_a_line_per_club():
+    clubs = [ClubWatch(Venue.SPARTAK, NOTICED, False, None), ClubWatch(Venue.LUNDA, None, False, None)]
+
+    assert format_status(JANUARY, clubs) == (
+        'Запись на 01.2027:\nСпартак: открыта — заметил 21.12 14:05.\nLunda: проверяю раз в час, результата ещё нет.'
+    )
 
 
 def test_format_users():
