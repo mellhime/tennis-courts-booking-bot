@@ -3,7 +3,7 @@ from datetime import date, datetime
 import pytest
 
 from tennis_booking.models import Court, Service, Slot
-from tennis_booking.sources import NotOpenYet
+from tennis_booking.sources import DayPassed, NotOpenYet
 from tennis_booking.sources.lunda.api import CLUB
 from tennis_booking.sources.lunda.source import LundaSource
 
@@ -65,7 +65,7 @@ def test_started_slots_are_skipped_without_asking_their_price():
 def test_past_day_is_rejected_without_requests():
     api = FakeApi({})
 
-    with pytest.raises(ValueError, match='17.12.2026 уже прошло'):
+    with pytest.raises(DayPassed, match='17.12.2026 уже прошло'):
         LundaSource(api, now=lambda: at(9)).slots_on(date(2026, 12, 17))
     assert api.days == []
 

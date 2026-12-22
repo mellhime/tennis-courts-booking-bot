@@ -12,7 +12,7 @@ from tennis_booking.bot_messages import day_title
 from tennis_booking.config import api_settings, configure_logging, load_env_file
 from tennis_booking.dates import moscow_now
 from tennis_booking.models import MonthCheck, Slot
-from tennis_booking.sources import ApiError, NotOpenYet, Source
+from tennis_booking.sources import ApiError, DayPassed, NotOpenYet, Source
 from tennis_booking.sources.lunda.api import LundaApi
 from tennis_booking.sources.lunda.source import LundaSource
 from tennis_booking.sources.reservi.api import CalendarApi
@@ -47,15 +47,23 @@ def month_check_dict(result: MonthCheck) -> dict[str, object]:
     }
 
 
-def slots_on(day: date, sources: dict[str, Source]) -> list[Slot]:
-    """Слоты всех источников по времени; источник, где запись на `day` ещё не открыта, — заметкой в stderr."""
+def slots_on(day: date, sources: dict[str, Source]) -> tuple[list[Slot], bool]:
+    """Слоты всех источников по времени и ответили ли все источники.
+
+    Источник, где запись на `day` ещё не открыта или API не ответило, — заметкой в stderr, остальные всё равно
+    показываем, как бот в `/courts`.
+    """
     slots: list[Slot] = []
+    answered = True
     for name, source in sources.items():
         try:
             slots += source.slots_on(day)
         except NotOpenYet as closed:
             print(f'{name}: {closed}', file=sys.stderr)
-    return sorted(slots, key=lambda slot: slot.starts_at)
+        except (ApiError, OSError) as error:
+            print(f'{name}: ошибка: {error}', file=sys.stderr)
+            answered = False
+    return sorted(slots, key=lambda slot: slot.starts_at), answered
 
 
 def iso_day(value: str) -> date:
@@ -93,20 +101,21 @@ def main() -> int:
     load_env_file()
     configure_logging()
     print(f'[{moscow_now():%Y-%m-%d %H:%M} МСК] Проверяю…', file=sys.stderr)
+    answered = True  # False — какой-то клуб не ответил: показываем остальные, но код возврата 1
     try:
         reservi = ReserviSource(CalendarApi(api_settings()))
         if args.command == 'day':
-            slots = slots_on(args.day, {'Спартак': reservi, 'Lunda': LundaSource(LundaApi())})
+            slots, answered = slots_on(args.day, {'Спартак': reservi, 'Lunda': LundaSource(LundaApi())})
             output = [slot.to_dict() for slot in slots] if args.json else format_day(args.day, slots)
         else:
             result = reservi.check_month(args.month)
             output = month_check_dict(result) if args.json else format_month(result)
-    except (ApiError, OSError, ValueError, RuntimeError) as e:
+    except (ApiError, DayPassed, OSError, ValueError, RuntimeError) as e:
         print(f'Ошибка: {e}', file=sys.stderr)
         return 1
 
     print(json.dumps(output, ensure_ascii=False, indent=2) if args.json else output)
-    return 0
+    return 0 if answered else 1
 
 
 if __name__ == '__main__':

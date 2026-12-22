@@ -22,7 +22,7 @@ from tennis_booking.bot_messages import (
     split_message,
 )
 from tennis_booking.models import Venue
-from tennis_booking.sources import ApiError, NotOpenYet, Source
+from tennis_booking.sources import ApiError, DayPassed, NotOpenYet, Source
 from tennis_booking.storage import PendingCheck, Storage
 
 log = logging.getLogger(__name__)
@@ -118,11 +118,11 @@ class DayChecks:
     async def _answer_day(self, bot: Bot, check: PendingCheck, intro: str) -> None:
         await bot.send_message(check.chat_id, intro)
         venues = [check.venue] if check.venue else list(self.sources)
-        try:
-            results = await asyncio.gather(*(self._venue_day(venue, check.day) for venue in venues))
-        except ValueError as error:  # дата прошла, пока проверка ждала очереди к API
-            log.info('/courts %s: %s', check.day, error)
-            texts = [str(error)]
+        results = await asyncio.gather(*(self._venue_day(venue, check.day) for venue in venues))
+        passed = next((result for result in results if isinstance(result, DayPassed)), None)
+        if passed is not None:
+            log.info('/courts %s: %s', check.day, passed)
+            texts = [str(passed)]
         else:
             texts = split_message(format_day(check.day, results))
         if not self.access.allowed(check.chat_id):  # владелец заблокировал, пока шла проверка
@@ -131,10 +131,11 @@ class DayChecks:
         for text in texts:
             await bot.send_message(check.chat_id, text)
 
-    async def _venue_day(self, venue: Venue, day: date) -> VenueDay:
+    async def _venue_day(self, venue: Venue, day: date) -> VenueDay | DayPassed:
         """Слоты площадки; любой её сбой — в её разделе, чтобы остальные площадки всё равно ответили.
 
-        ValueError — день прошёл, пока проверка ждала очереди: это ответ на весь день, а не раздел площадки.
+        DayPassed — день прошёл, пока проверка ждала очереди: это ответ на весь день, а не раздел площадки. Он
+        возвращается, а не бросается: иначе gather бросил бы его сразу, а остальные площадки остались бы в очереди.
         """
         source, api = self.sources[venue]
         log.info('/courts %s %s: проверяю', venue, day)
@@ -147,8 +148,8 @@ class DayChecks:
         except NotOpenYet as closed:
             log.info('/courts %s %s: %s', venue, day, closed)
             return VenueDay(venue, [], closed_after=closed.last_day)
-        except ValueError:
-            raise
+        except DayPassed as passed:
+            return passed
         except Exception:  # детали — в логе, пользователю они ничего не скажут
             log.error('/courts %s %s: необработанная ошибка', venue, day, exc_info=True)
             return VenueDay(venue, [], error=INTERNAL_ERROR)

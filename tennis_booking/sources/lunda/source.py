@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from tennis_booking.dates import moscow_now
 from tennis_booking.models import Slot
-from tennis_booking.sources import NotOpenYet
+from tennis_booking.sources import DayPassed, NotOpenYet
 from tennis_booking.sources.lunda.api import LundaApi
 
 
@@ -19,11 +19,11 @@ class LundaSource:
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты на `day`, ещё не начавшиеся, по времени и категории.
 
-        ValueError — `day` уже прошёл, с текстом для пользователя; NotOpenYet — `day` позже maxDate Lunda.
+        DayPassed — `day` уже прошёл; NotOpenYet — `day` позже maxDate Lunda.
         """
         now = self.now()
         if day < now.date():
-            raise ValueError(f'{day:%d.%m.%Y} уже прошло')
+            raise DayPassed(day)
         last_day = self.api.max_date()
         if day > last_day:  # за maxDate Lunda отдаёт пустой список — как будто всё занято
             raise NotOpenYet(last_day)

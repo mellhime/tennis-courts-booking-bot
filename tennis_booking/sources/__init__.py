@@ -10,6 +10,13 @@ class ApiError(Exception):
     """API вернуло ответ, которому нельзя доверять."""
 
 
+class DayPassed(Exception):
+    """День уже прошёл — например, пока проверка ждала очереди к API. Текст — для пользователя."""
+
+    def __init__(self, day: date) -> None:
+        super().__init__(f'{day:%d.%m.%Y} уже прошло')
+
+
 class NotOpenYet(Exception):
     """Запись на день ещё не открыта: дальше `last_day` её нет. Открыта ли она до `last_day`, зависит от клуба."""
 
@@ -22,7 +29,7 @@ class Source(Protocol):
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты на `day`, ещё не начавшиеся, по времени.
 
-        ValueError — `day` уже прошёл, с текстом для пользователя; NotOpenYet — запись на `day` ещё не открыта;
+        DayPassed — `day` уже прошёл; NotOpenYet — запись на `day` ещё не открыта;
         ApiError — ответу API нельзя доверять.
         """
         ...

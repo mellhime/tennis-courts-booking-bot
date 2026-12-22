@@ -10,6 +10,9 @@ from tennis_booking.storage import User, UserStatus
 TELEGRAM_LIMIT = 4096  # лимит sendMessage; длину считаем в UTF-16 — это не меньше числа символов
 WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
 VENUE_TITLES = {Venue.SPARTAK: 'Спартак', Venue.LUNDA: 'Lunda'}
+# Почему у площадки пустой день. Спартак открывает следующий месяц целиком в неизвестный день — до этого он пуст;
+# у Lunda день за maxDate приходит как NotOpenYet, так что пустой — только занятый
+NO_SLOTS = {Venue.SPARTAK: 'всё занято или запись ещё не открыта', Venue.LUNDA: 'всё занято'}
 HELP = (
     'Свободные корты ТЦ «Спартак» и стадиона «Связист» (Lunda) по самому дешёвому тарифу. Раз в час проверяю '
     'следующий месяц в «Спартаке» и пишу, когда открылась запись.\n\n'
@@ -53,9 +56,12 @@ class WatchAttempt:
 
 def parse_courts(args: list[str], today: date) -> tuple[Venue | None, date]:
     """Клуб (None — любой) и дата из аргументов /courts; ValueError — с текстом для пользователя."""
+    usage = ValueError('Укажи дату: /courts 2026-12-12 или /courts lunda 2026-12-12')
     if len(args) not in (1, 2):
-        raise ValueError('Укажи дату: /courts 2026-12-12 или /courts lunda 2026-12-12')
-    *venue_arg, day_arg = args
+        raise usage
+    *venue_arg, day_arg = (arg.strip(EDGE_CHARS) for arg in args)
+    if day_arg.lower() in set(Venue):  # дата забыта или стоит раньше клуба: подсказка, а не «не понял дату»
+        raise usage
     venue = None
     if venue_arg:
         try:
@@ -63,7 +69,7 @@ def parse_courts(args: list[str], today: date) -> tuple[Venue | None, date]:
         except ValueError:
             raise ValueError(f'Не знаю клуб «{venue_arg[0]}». Клубы: {", ".join(Venue)}.') from None
     try:
-        day = date.fromisoformat(day_arg.strip(EDGE_CHARS))
+        day = date.fromisoformat(day_arg)
     except ValueError:
         raise ValueError(f'Не понял дату «{day_arg}». Формат: /courts 2026-12-12') from None
     if day < today:
@@ -98,7 +104,7 @@ def format_venue_day(result: VenueDay) -> str:
     if result.closed_after is not None:
         return f'{title}: запись пока не открыта дальше {result.closed_after:%d.%m.%Y}.'
     if not result.slots:
-        return f'{title}: свободных кортов нет — всё занято или запись ещё не открыта.'
+        return f'{title}: свободных кортов нет — {NO_SLOTS[result.venue]}.'
     by_club: dict[str, list[Slot]] = {}
     for slot in result.slots:
         by_club.setdefault(slot.court.club.title, []).append(slot)

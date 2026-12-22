@@ -9,7 +9,7 @@ from telegram.error import Forbidden, TimedOut
 
 from tennis_booking.bot_messages import FAILED, INTERNAL_ERROR, VenueDay, format_day
 from tennis_booking.models import Venue
-from tennis_booking.sources import ApiError, NotOpenYet
+from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
 from tennis_booking.storage import UserStatus
 from tests.bot.helpers import (
     DAY,
@@ -19,6 +19,7 @@ from tests.bot.helpers import (
     STADIUM,
     USER,
     FakeService,
+    SlowService,
     add_users,
     any_club_answer,
     request,
@@ -94,12 +95,22 @@ def test_courts_says_until_when_a_club_is_open(make_bot):
     )
 
 
-def test_courts_explains_day_that_passed_while_waiting_for_api(make_bot, storage, caplog):
-    service = FakeService(error=ValueError('12.12.2026 уже прошло'))  # /courts в 23:57, очередь к API — до полуночи
+def test_day_that_passed_while_waiting_for_api_is_answered_after_every_club_finished(make_bot, storage, caplog):
+    spartak = FakeService(error=DayPassed(DAY))  # /courts в 23:57, очередь к API — до полуночи
+    lunda = SlowService(slots=[slot(STADIUM, 'Крытые парные корты', 8)])
+    chat, call = request(make_bot(spartak, lunda).day_checks.courts, OWNER, ['2026-12-12'])
+    send_message = chat.bot.send_message.side_effect
+    lunda_busy = []  # шла ли проверка Lunda, когда уходил ответ
 
-    replies = send(make_bot(service).day_checks.courts, OWNER, ['2026-12-12'])
+    async def send_noting(chat_id, text):
+        lunda_busy.append(lunda.active)
+        await send_message(chat_id, text)
 
-    assert replies[-1] == '12.12.2026 уже прошло'
+    chat.bot.send_message.side_effect = send_noting
+    asyncio.run(call)
+
+    assert chat.texts[-1] == '12.12.2026 уже прошло'
+    assert lunda_busy[-1] == 0
     assert storage.pending() == []
     assert not [r for r in caplog.records if r.levelname == 'ERROR']
 

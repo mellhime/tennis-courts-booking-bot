@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from tennis_booking.dates import moscow_now, next_month
 from tennis_booking.models import Court, MonthCheck, Service, Slot, Week
-from tennis_booking.sources import ApiError, NotOpenYet
+from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
 from tennis_booking.sources.reservi.api import CalendarApi
 
 API_WORKERS = 4  # одновременных запросов недель: спайк 11.12 — 15 кортов за 8–10 с вместо 28–42, с 8 не быстрее
@@ -65,11 +65,11 @@ class ReserviSource:
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты всех кортов на `day`, ещё не начавшиеся.
 
-        ValueError — `day` уже прошёл, с текстом для пользователя; NotOpenYet — `day` позже следующего месяца.
+        DayPassed — `day` уже прошёл; NotOpenYet — `day` позже следующего месяца.
         """
         now = self.now()
         if day < now.date():
-            raise ValueError(f'{day:%d.%m.%Y} уже прошло')
+            raise DayPassed(day)
         last_day = last_bookable_day(now.date())
         if day > last_day:  # каждая такая дата — 15 запросов к API впустую
             raise NotOpenYet(last_day)

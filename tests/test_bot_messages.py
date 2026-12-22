@@ -25,12 +25,11 @@ CLAY = Club(id='clay', title='КРЫТЫЕ КОРТЫ ГРУНТ')
     ('args', 'venue', 'day'),
     [
         (['2026-12-12'], None, DAY),
-        (['2026-12-12.'], None, DAY),
         (['«2026-12-12»'], None, DAY),
         (['"2026-12-12",'], None, DAY),
-        (['2027-01-31'], None, date(2027, 1, 31)),  # последний день следующего месяца
         (['spartak', '2026-12-12'], Venue.SPARTAK, DAY),
         (['Lunda', '2026-12-12'], Venue.LUNDA, DAY),
+        (['lunda,', '2026-12-12'], Venue.LUNDA, DAY),
         (['2027-03-01'], None, date(2027, 3, 1)),  # открыта ли запись, решает клуб
     ],
 )
@@ -43,6 +42,8 @@ def test_parse_courts(args, venue, day):
     [
         ([], 'Укажи дату'),
         (['lunda', '2026-12-12', 'вечер'], 'Укажи дату'),
+        (['lunda'], 'Укажи дату'),
+        (['2026-12-12', 'lunda'], 'Укажи дату'),
         (['12.12'], 'Не понял дату «12.12»'),
         (['luna', '2026-12-12'], 'Не знаю клуб «luna». Клубы: spartak, lunda.'),
         (['2026-12-06'], '06.12.2026 уже прошло'),
@@ -76,10 +77,15 @@ def test_format_day_has_a_section_per_venue_with_slots_by_club():
     )
 
 
-def test_format_day_without_slots_does_not_claim_the_reason():
-    assert format_day(DAY, [VenueDay(Venue.LUNDA, [])]) == (
-        '12.12 (сб)\n\nLunda: свободных кортов нет — всё занято или запись ещё не открыта.'
-    )
+@pytest.mark.parametrize(
+    ('venue', 'section'),
+    [
+        (Venue.SPARTAK, 'Спартак: свободных кортов нет — всё занято или запись ещё не открыта.'),
+        (Venue.LUNDA, 'Lunda: свободных кортов нет — всё занято.'),  # день за maxDate — closed_after
+    ],
+)
+def test_format_day_without_slots_names_only_possible_reasons(venue, section):
+    assert format_day(DAY, [VenueDay(venue, [])]) == f'12.12 (сб)\n\n{section}'
 
 
 def test_format_day_says_after_which_day_booking_is_not_open():

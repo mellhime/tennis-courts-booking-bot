@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 import pytest
 
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot, Week
-from tennis_booking.sources import ApiError, NotOpenYet
+from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
 from tennis_booking.sources.reservi.source import (
     API_WORKERS,
     COURTS_TTL,
@@ -224,7 +224,7 @@ def test_slots_on_requests_the_week_containing_the_day():
 
 
 def test_slots_on_rejects_past_day():
-    with pytest.raises(ValueError, match='уже прошло'):
+    with pytest.raises(DayPassed, match='уже прошло'):
         service_for(FakeApi()).slots_on(date(2026, 12, 6))
 
 
