@@ -31,6 +31,8 @@ CLAY = Club(id='clay', title='КРЫТЫЕ КОРТЫ ГРУНТ')
         (['Lunda', '2026-12-12'], Venue.LUNDA, DAY),
         (['lunda,', '2026-12-12'], Venue.LUNDA, DAY),
         (['2027-03-01'], None, date(2027, 3, 1)),  # открыта ли запись, решает клуб
+        ([], None, None),  # без даты — календарь
+        (['Lunda'], Venue.LUNDA, None),
     ],
 )
 def test_parse_courts(args, venue, day):
@@ -40,10 +42,8 @@ def test_parse_courts(args, venue, day):
 @pytest.mark.parametrize(
     ('args', 'error'),
     [
-        ([], 'Укажи дату'),
-        (['lunda', '2026-12-12', 'вечер'], 'Укажи дату'),
-        (['lunda'], 'Укажи дату'),
-        (['2026-12-12', 'lunda'], 'Укажи дату'),
+        (['lunda', '2026-12-12', 'вечер'], 'Формат: /courts'),
+        (['2026-12-12', 'lunda'], 'Формат: /courts'),
         (['12.12'], 'Не понял дату «12.12»'),
         (['luna', '2026-12-12'], 'Не знаю клуб «luna». Клубы: spartak, lunda.'),
         (['2026-12-06'], '06.12.2026 уже прошло'),

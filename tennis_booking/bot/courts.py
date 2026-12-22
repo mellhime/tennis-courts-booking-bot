@@ -1,4 +1,4 @@
-"""`/courts`: свободные корты одного или всех клубов на дату и повтор проверок, прерванных остановкой бота."""
+"""`/courts`: календарь, свободные корты клубов на дату и повтор проверок, прерванных остановкой бота."""
 
 import asyncio
 import logging
@@ -6,16 +6,19 @@ import time
 from collections.abc import Callable
 from datetime import date, datetime
 
-from telegram import Bot, Update
+from telegram import Bot, Message, Update
 from telegram.error import Forbidden
 from telegram.ext import ContextTypes
 
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
+from tennis_booking.bot.calendar_keyboard import calendar_keyboard, parse_day_button, parse_month_button
+from tennis_booking.bot.menu import CLUB_BUTTONS
 from tennis_booking.bot_messages import (
     FAILED,
     INTERNAL_ERROR,
     VenueDay,
+    calendar_title,
     day_title,
     format_day,
     parse_courts,
@@ -54,16 +57,75 @@ class DayChecks:
             log.info('/courts %s: %s', ' '.join(context.args), error)
             await message.reply_text(str(error))
             return
+        if day is None:
+            await self._send_calendar(message, venue)
+        else:
+            await self._start_check(context.bot, update.effective_chat.id, venue, day)
 
-        chat_id = update.effective_chat.id
+    async def club_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Кнопка клуба внизу: календарь, как /courts с этим клубом и без даты."""
+        if not await self.access.can_use_bot(update):
+            return
+        await self._send_calendar(update.effective_message, CLUB_BUTTONS[update.effective_message.text])
+
+    async def month_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """◀ ▶ календаря: тот же календарь на другой месяц, в том же сообщении."""
+        query = update.callback_query
+        await query.answer()
+        if not await self.access.can_use_bot(update):
+            return
+        venue, month, last_day = parse_month_button(query.data)
+        keyboard = calendar_keyboard(venue, month, self.now().date(), last_day)
+        # Двойное нажатие той же стрелки: Telegram ответил бы ошибкой «message is not modified». У недоступного
+        # сообщения клавиатуры нет — правим
+        if keyboard != getattr(query.message, 'reply_markup', None):
+            await query.edit_message_reply_markup(keyboard)
+
+    async def day_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """День в календаре: та же проверка, что /courts с датой. Календарь остаётся — можно выбрать ещё день.
+
+        Отвечает в чат, а не на сообщение: старое сообщение с календарём Telegram может прислать недоступным.
+        """
+        query = update.callback_query
+        await query.answer()
+        if not await self.access.can_use_bot(update):
+            return
+        venue, day = parse_day_button(query.data)
+        if day < self.now().date():  # календарь вчерашний
+            log.info('/courts %s: кнопка, дата уже прошла', day)
+            await context.bot.send_message(update.effective_chat.id, str(DayPassed(day)))
+            return
+        await self._start_check(context.bot, update.effective_chat.id, venue, day)
+
+    async def _send_calendar(self, message: Message, venue: Venue | None) -> None:
+        """Календарь с текущего месяца до последнего дня записи клуба; у любого клуба — самого позднего из них.
+
+        Последний день спрашиваем мимо очередей к API: у «Спартака» он считается без запросов, у Lunda — один лёгкий
+        запрос, а в очереди календарь ждал бы полуминутную проверку «Спартака».
+        """
+        venues = [venue] if venue else list(self.sources)
+        try:
+            last_days = await asyncio.gather(*(asyncio.to_thread(self.sources[v][0].last_day) for v in venues))
+        except (ApiError, OSError) as error:
+            log.warning('/courts %s: календарь без последнего дня записи: %s', venue or 'any', error)
+            await message.reply_text(f'Не удалось узнать, до какого дня открыта запись: {error}\nПопробуй позже.')
+            return
+        log.info('/courts %s: календарь до %s', venue or 'any', max(last_days))
+        today = self.now().date()
+        await message.reply_text(
+            calendar_title(venue), reply_markup=calendar_keyboard(venue, today, today, max(last_days))
+        )
+
+    async def _start_check(self, bot: Bot, chat_id: int, venue: Venue | None, day: date) -> None:
+        """Проверка дня из команды или кнопки календаря."""
         if chat_id in self.running:  # от проверки до записи в running нет await — вторая /courts не проскочит
             log.info('/courts %s: отказ, идёт проверка %s', day, self.running[chat_id])
-            await message.reply_text(f'Ещё проверяю {day_title(self.running[chat_id])}, дождись ответа.')
+            await bot.send_message(chat_id, f'Ещё проверяю {day_title(self.running[chat_id])}, дождись ответа.')
             return
         self.running[chat_id] = day
         try:
             check = self.storage.add_pending(chat_id, day, venue)
-            await self._check_day(context.bot, check, f'Проверяю {day_title(day)}, это до полуминуты…')
+            await self._check_day(bot, check, f'Проверяю {day_title(day)}, это до полуминуты…')
         finally:
             del self.running[chat_id]
 

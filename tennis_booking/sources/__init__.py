@@ -26,6 +26,10 @@ class NotOpenYet(Exception):
 
 
 class Source(Protocol):
+    def last_day(self) -> date:
+        """Дальше этого дня записи пока нет. Может спросить API; ApiError — ответу нельзя доверять."""
+        ...
+
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты на `day`, ещё не начавшиеся, по времени.
 

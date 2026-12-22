@@ -10,6 +10,9 @@ class ApiQueue:
         self._lock = asyncio.Lock()
 
     async def call[T](self, method: Callable[[date], T], arg: date) -> T:
-        """Единственный путь к API: по одной проверке за раз, в потоке — клиент синхронный и блокировал бы бота."""
+        """Путь проверок расписания к API: по одной за раз, в потоке — клиент синхронный и блокировал бы бота.
+
+        Мимо очереди — только последний день записи для календаря (DayChecks._send_calendar).
+        """
         async with self._lock:
             return await asyncio.to_thread(method, arg)

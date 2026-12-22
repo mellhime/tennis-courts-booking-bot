@@ -62,6 +62,10 @@ class ReserviSource:
                 self._weeks[key] = now, list(pool.map(lambda court: self.api.free_slots(court, week), self.courts()))
         return self._weeks[key][1]
 
+    def last_day(self) -> date:
+        """Последний день следующего месяца, без запросов к API и без кэшей: годится и вне очереди к API."""
+        return last_bookable_day(self.now().date())
+
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты всех кортов на `day`, ещё не начавшиеся.
 
@@ -70,7 +74,7 @@ class ReserviSource:
         now = self.now()
         if day < now.date():
             raise DayPassed(day)
-        last_day = last_bookable_day(now.date())
+        last_day = self.last_day()
         if day > last_day:  # каждая такая дата — 15 запросов к API впустую
             raise NotOpenYet(last_day)
         week = (day - now.date()).days // 7

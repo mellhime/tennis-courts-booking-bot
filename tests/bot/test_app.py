@@ -108,6 +108,12 @@ def test_edited_message_is_ignored(make_bot, text):
         ('привет', OWNER, 'access.help'),
         ('/users', OWNER, 'access.users'),
         ('/users', USER, 'access.help'),  # не владельцу — как любое другое сообщение
+        ('Спартак', OWNER, 'day_checks.club_button'),  # кнопки внизу
+        ('Lunda', OWNER, 'day_checks.club_button'),
+        ('Любой клуб', OWNER, 'day_checks.club_button'),
+        ('Статус', OWNER, 'watch.status'),
+        ('Справка', OWNER, 'access.help'),
+        ('lunda', OWNER, 'access.help'),  # кнопка — только точный текст
     ],
 )
 def test_message_goes_to_its_handler(make_bot, text, chat_id, callback):
@@ -126,6 +132,22 @@ def test_users_buttons_go_to_their_handler(make_bot, data, expected):
     update = Update(1, callback_query=query)
 
     assert callbacks(app, update) == ([bot.access.user_button] if expected else [])
+
+
+@pytest.mark.parametrize(
+    ('data', 'handlers'),
+    [
+        ('cal:any:2027-01:2027-01-31', ['month_button']),
+        ('day:lunda:2026-12-12', ['day_button']),
+        ('noop', ['answer_quietly']),  # снять «часики», и только
+        ('day:luna:2026-12-12', []),  # не наша кнопка
+    ],
+)
+def test_calendar_buttons_go_to_their_handler(make_bot, data, handlers):
+    app = make_bot().application('1:test')
+    query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
+
+    assert [handler.__name__ for handler in callbacks(app, Update(1, callback_query=query))] == handlers
 
 
 def test_messages_outside_private_chats_are_ignored(make_bot):

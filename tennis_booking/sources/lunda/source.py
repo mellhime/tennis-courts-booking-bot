@@ -16,6 +16,10 @@ class LundaSource:
         self.api = api
         self.now = now
 
+    def last_day(self) -> date:
+        """maxDate Lunda — один запрос available-dates."""
+        return self.api.max_date()
+
     def slots_on(self, day: date) -> list[Slot]:
         """Свободные слоты на `day`, ещё не начавшиеся, по времени и категории.
 
@@ -24,7 +28,7 @@ class LundaSource:
         now = self.now()
         if day < now.date():
             raise DayPassed(day)
-        last_day = self.api.max_date()
+        last_day = self.last_day()
         if day > last_day:  # за maxDate Lunda отдаёт пустой список — как будто всё занято
             raise NotOpenYet(last_day)
         slots: list[Slot] = []

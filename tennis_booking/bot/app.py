@@ -8,12 +8,15 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 import httpx
+from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
 from tennis_booking.bot.access import USER_BUTTON, Access
 from tennis_booking.bot.api_queue import ApiQueue
+from tennis_booking.bot.calendar_keyboard import DAY_BUTTON, MONTH_BUTTON, NOOP
 from tennis_booking.bot.courts import DayChecks
+from tennis_booking.bot.menu import CLUB_BUTTONS, STATUS
 from tennis_booking.bot.watch import WATCH_INTERVAL, MonthWatch
 from tennis_booking.bot_messages import FAILED
 from tennis_booking.dates import moscow_now
@@ -35,6 +38,11 @@ def telegram_request(pool_size: int) -> HTTPXRequest:
     """
     transport = httpx.AsyncHTTPTransport(retries=CONNECT_RETRIES, limits=httpx.Limits(max_connections=pool_size))
     return HTTPXRequest(connection_pool_size=pool_size, httpx_kwargs={'transport': transport})
+
+
+async def answer_quietly(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Нажатие на то, что в календаре не нажимается: только снять «часики» с кнопки."""
+    await update.callback_query.answer()
 
 
 class CourtsBot:
@@ -69,12 +77,19 @@ class CourtsBot:
         new = filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE
         app.add_handler(CommandHandler('courts', self.day_checks.courts, filters=new, block=False))
         app.add_handler(CommandHandler('status', self.watch.status, filters=new))
+        # Кнопки внизу: текст кнопки — как команда. Календарь Lunda ждёт её API — тоже не блокирует бота
+        clubs = new & filters.Text(list(CLUB_BUTTONS))
+        app.add_handler(MessageHandler(clubs, self.day_checks.club_button, block=False))
+        app.add_handler(MessageHandler(new & filters.Text([STATUS]), self.watch.status))
         app.add_handler(CommandHandler('start', self.access.start, filters=new))
         # Не владельцу /users — как любое другое сообщение: справка
         app.add_handler(
             CommandHandler('users', self.access.users, filters=new & filters.Chat(self.access.owner_chat_id))
         )
         app.add_handler(CallbackQueryHandler(self.access.user_button, pattern=USER_BUTTON))
+        app.add_handler(CallbackQueryHandler(self.day_checks.month_button, pattern=MONTH_BUTTON))
+        app.add_handler(CallbackQueryHandler(self.day_checks.day_button, pattern=DAY_BUTTON, block=False))
+        app.add_handler(CallbackQueryHandler(answer_quietly, pattern=f'^{NOOP}$'))
         app.add_handler(MessageHandler(new, self.access.help))  # /help и любое другое сообщение
         app.add_error_handler(self.on_error)
         # Задачи регистрируются до запуска JobQueue, а он стартует после getMe и deleteWebhook. По умолчанию

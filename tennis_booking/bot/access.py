@@ -7,6 +7,7 @@ from datetime import datetime
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
+from tennis_booking.bot.menu import MENU
 from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_users
 from tennis_booking.storage import Storage, User, UserStatus
 
@@ -39,13 +40,13 @@ class Access:
             elif status is UserStatus.LEFT:
                 self.storage.set_user_status(chat_id, UserStatus.ACTIVE)
                 log.info('/start: пользователь вернулся')
-        await update.effective_message.reply_text(self._help(chat_id))
+        await update.effective_message.reply_text(self._help(chat_id), reply_markup=MENU)
 
     async def help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if not await self.can_use_bot(update):
             return
         log.info('/help')
-        await update.effective_message.reply_text(self._help(update.effective_chat.id))
+        await update.effective_message.reply_text(self._help(update.effective_chat.id), reply_markup=MENU)
 
     async def users(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Только владельцу: список пользователей с кнопками блокировки."""
@@ -80,17 +81,20 @@ class Access:
         return chat_id == self.owner_chat_id or self.storage.user_status(chat_id) is UserStatus.ACTIVE
 
     async def can_use_bot(self, update: Update) -> bool:
-        """Пускает тех, кого пускает allowed; остальным отвечает, почему нет. В журнал — без ID и имён."""
+        """Пускает тех, кого пускает allowed; остальным отвечает, почему нет. В журнал — без ID и имён.
+
+        Отвечает в чат, а не на сообщение: у кнопки в старом сообщении Telegram может не прислать само сообщение.
+        """
         chat_id = update.effective_chat.id
         if self.allowed(chat_id):
             return True
         status = self.storage.user_status(chat_id)
         if status is UserStatus.BLOCKED:
             log.info('Отказ заблокированному пользователю')
-            await update.effective_message.reply_text(DENIED)
+            await update.effective_chat.send_message(DENIED)
         else:  # ещё не нажимал Start или заблокировал бота и вернулся
             log.info('Сообщение до /start')
-            await update.effective_message.reply_text(START_FIRST)
+            await update.effective_chat.send_message(START_FIRST)
         return False
 
     def _help(self, chat_id: int) -> str:

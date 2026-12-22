@@ -52,8 +52,10 @@ class FakeService:
         error: BaseException | None = None,
         first_slot: Slot | None = None,
         now: datetime = NOW,
+        last: date = date(2027, 1, 31),
     ) -> None:
         self.slots = list(slots)
+        self.last = last  # что вернёт last_day
         self.error = error
         self.first_slot = first_slot  # что найдёт check_month
         self.current = now
@@ -62,6 +64,11 @@ class FakeService:
 
     def now(self) -> datetime:
         return self.current
+
+    def last_day(self) -> date:
+        if self.error:
+            raise self.error
+        return self.last
 
     def check_month(self, month: date) -> MonthCheck:
         self.months.append(month)
@@ -113,7 +120,8 @@ class Chat:
         self.failures = failures
         self.texts: list[str] = []
         self.markups: list[object] = []  # клавиатуры ответов на сообщение
-        self.message = SimpleNamespace(reply_text=AsyncMock(side_effect=self._reply))
+        self.message = SimpleNamespace(reply_text=AsyncMock(side_effect=self._reply), reply_markup=None)
+        self.chat = SimpleNamespace(id=chat_id, send_message=AsyncMock(side_effect=self._reply))
         self.bot = SimpleNamespace(send_message=AsyncMock(side_effect=self._send))
 
     async def _reply(self, text: str, reply_markup: object = None) -> None:
@@ -134,7 +142,7 @@ def request(
     """Вызов обработчика бота как из Telegram, ещё не запущенный, — для одновременных сообщений — и чат ответов."""
     chat = Chat(chat_id, failures)
     update = SimpleNamespace(
-        effective_chat=SimpleNamespace(id=chat_id),
+        effective_chat=chat.chat,
         effective_user=SimpleNamespace(full_name='Аня Петрова', username='anya'),
         effective_message=chat.message,
     )
@@ -169,3 +177,38 @@ def run_job(job, failures: int = 0, data: object = None) -> list[str]:
     chat = Chat(OWNER, failures)
     asyncio.run(job(SimpleNamespace(bot=chat.bot, job=SimpleNamespace(data=data))))
     return chat.texts
+
+
+class Press(Chat):
+    """Нажатие inline-кнопки `data` в сообщении бота: ответы — в `texts`, новая клавиатура того же сообщения — в
+    `edited`, `answered` — сколько раз сняты «часики»."""
+
+    def __init__(self, chat_id: int, data: str, keyboard: object = None, accessible: bool = True) -> None:
+        super().__init__(chat_id)
+        self.message.reply_markup = keyboard
+        self.edited: list[object] = []
+        self.answered = 0
+        self.query = SimpleNamespace(
+            data=data,
+            message=self.message if accessible else SimpleNamespace(),  # недоступное: без текста и клавиатуры
+            answer=AsyncMock(side_effect=self._answer),
+            edit_message_reply_markup=AsyncMock(side_effect=self.edited.append),
+        )
+
+    async def _answer(self, text: str | None = None) -> None:
+        self.answered += 1
+
+
+def press(handler, chat_id: int, data: str, keyboard: object = None, accessible: bool = True) -> Press:
+    """Вызывает обработчик inline-кнопки `data` в сообщении с клавиатурой `keyboard`, как Telegram.
+
+    `accessible=False` — старое сообщение, которое Telegram прислал недоступным: effective_message у PTB тогда None.
+    """
+    pressed = Press(chat_id, data, keyboard, accessible)
+    update = SimpleNamespace(
+        effective_chat=pressed.chat,
+        effective_message=pressed.message if accessible else None,
+        callback_query=pressed.query,
+    )
+    asyncio.run(handler(update, SimpleNamespace(bot=pressed.bot)))
+    return pressed

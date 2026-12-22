@@ -16,9 +16,10 @@ NO_SLOTS = {Venue.SPARTAK: 'всё занято или запись ещё не 
 HELP = (
     'Свободные корты ТЦ «Спартак» и стадиона «Связист» (Lunda) по самому дешёвому тарифу. Раз в час проверяю '
     'следующий месяц в «Спартаке» и пишу, когда открылась запись.\n\n'
-    '/courts ГГГГ-ММ-ДД — свободные корты обоих клубов на дату, например /courts 2026-12-12. Одного клуба: '
-    '/courts spartak 2026-12-12 или /courts lunda 2026-12-12. Если запись на дату ещё не открыта, скажу, дальше '
-    'какого дня её пока нет. Ответ — обычно до полуминуты.\n'
+    'Кнопки внизу: клуб — календарь, в нём выбери дату; «Любой клуб» — оба клуба сразу. «Статус» — как /status.\n\n'
+    '/courts — свободные корты обоих клубов: выбери дату в календаре. Одного клуба: /courts spartak или '
+    '/courts lunda. Дату можно написать сразу: /courts 2026-12-12 или /courts lunda 2026-12-12. Если запись на '
+    'дату ещё не открыта, скажу, дальше какого дня её пока нет. Ответ — обычно до полуминуты.\n'
     '/status — слежу ли за записью на следующий месяц в «Спартаке» и чем кончилась последняя проверка.\n'
     '/help — эта справка.'
 )
@@ -54,14 +55,22 @@ class WatchAttempt:
     error: str | None  # None — проверка прошла, слотов нет (открытый месяц виден по уведомлению в Storage)
 
 
-def parse_courts(args: list[str], today: date) -> tuple[Venue | None, date]:
-    """Клуб (None — любой) и дата из аргументов /courts; ValueError — с текстом для пользователя."""
-    usage = ValueError('Укажи дату: /courts 2026-12-12 или /courts lunda 2026-12-12')
-    if len(args) not in (1, 2):
+def parse_courts(args: list[str], today: date) -> tuple[Venue | None, date | None]:
+    """Клуб (None — любой) и дата из аргументов /courts; без даты — None: её выберут в календаре.
+
+    ValueError — с текстом для пользователя.
+    """
+    usage = ValueError('Формат: /courts, /courts lunda или /courts lunda 2026-12-12')
+    words = [arg.strip(EDGE_CHARS) for arg in args]
+    if not words:
+        return None, None
+    if len(words) > 2:
         raise usage
-    *venue_arg, day_arg = (arg.strip(EDGE_CHARS) for arg in args)
-    if day_arg.lower() in set(Venue):  # дата забыта или стоит раньше клуба: подсказка, а не «не понял дату»
-        raise usage
+    *venue_arg, day_arg = words
+    if day_arg.lower() in set(Venue):
+        if venue_arg:  # дата стоит раньше клуба: подсказка, а не «не знаю клуб»
+            raise usage
+        return Venue(day_arg.lower()), None
     venue = None
     if venue_arg:
         try:
@@ -75,6 +84,11 @@ def parse_courts(args: list[str], today: date) -> tuple[Venue | None, date]:
     if day < today:
         raise ValueError(f'{day:%d.%m.%Y} уже прошло')
     return venue, day
+
+
+def calendar_title(venue: Venue | None) -> str:
+    """Текст над календарём /courts."""
+    return f'{VENUE_TITLES[venue] if venue else "Оба клуба"}: выбери дату.'
 
 
 def format_month_open(result: MonthCheck) -> str:
