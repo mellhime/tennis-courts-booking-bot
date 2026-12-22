@@ -124,14 +124,23 @@ def test_message_goes_to_its_handler(make_bot, text, chat_id, callback):
     assert first == attrgetter(callback)(bot)
 
 
-@pytest.mark.parametrize(('data', 'expected'), [('block:1001', True), ('unblock:-5', True), ('block:x', False)])
-def test_users_buttons_go_to_their_handler(make_bot, data, expected):
+@pytest.mark.parametrize(
+    ('data', 'handlers'),
+    [
+        ('block:1001:0', ['user_button']),
+        ('unblock:-5:2', ['user_button']),
+        ('users:1', ['users_page_button']),
+        ('block:1001', []),  # кнопка из /users до страниц: не поддерживаем, владелец вызовет /users заново
+        ('block:x:0', []),
+    ],
+)
+def test_users_buttons_go_to_their_handler(make_bot, data, handlers):
     bot = make_bot()
     app = bot.application('1:test')
     query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
     update = Update(1, callback_query=query)
 
-    assert callbacks(app, update) == ([bot.access.user_button] if expected else [])
+    assert [handler.__name__ for handler in callbacks(app, update)] == handlers
 
 
 @pytest.mark.parametrize(

@@ -1,17 +1,21 @@
 """Доступ к боту: `/start`, справка, проверка перед командой и `/users` для владельца."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, MaybeInaccessibleMessage, Update
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from tennis_booking.bot.menu import MENU
-from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_users
+from tennis_booking.bot_messages import DENIED, HELP, OWNER_HELP, START_FIRST, format_users, users_page, users_pages
 from tennis_booking.storage import Storage, User, UserStatus
 
-USER_BUTTON = r'^(block|unblock):-?\d+$'  # callback_data кнопок /users: действие и chat_id
+# callback_data кнопок /users: действие, chat_id и страница списка, на которой кнопка; листание — страница
+USER_BUTTON = r'^(block|unblock):-?\d+:\d+$'
+USERS_PAGE_BUTTON = r'^users:\d+$'
 USER_ACTIONS = {'block': (UserStatus.BLOCKED, 'Заблокирован'), 'unblock': (UserStatus.ACTIVE, 'Разблокирован')}
 
 log = logging.getLogger(__name__)
@@ -49,10 +53,10 @@ class Access:
         await update.effective_message.reply_text(self._help(update.effective_chat.id), reply_markup=MENU)
 
     async def users(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Только владельцу: список пользователей с кнопками блокировки."""
+        """Только владельцу: первая страница списка пользователей с кнопками блокировки."""
         log.info('/users')
         users = self.storage.users()
-        await update.effective_message.reply_text(format_users(users), reply_markup=users_keyboard(users))
+        await update.effective_message.reply_text(format_users(users, 0), reply_markup=users_keyboard(users, 0))
 
     async def user_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Кнопка из /users. Ставит нужный статус, а не переключает: повторное и устаревшее нажатие ничего не ломают."""
@@ -60,16 +64,33 @@ class Access:
         if query.from_user.id != self.owner_chat_id:
             await query.answer()
             return
-        action, chat_id = query.data.split(':')
+        action, chat_id, page = query.data.split(':')
         status, done = USER_ACTIONS[action]
         self.storage.set_user_status(int(chat_id), status)
         log.info('/users: пользователь %s', done.lower())
         await query.answer(done)
+        await self._show_users(context.bot, query.message, int(page))
+
+    async def users_page_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """◀ ▶ под /users: другая страница в том же сообщении."""
+        query = update.callback_query
+        await query.answer()
+        if query.from_user.id == self.owner_chat_id:
+            await self._show_users(context.bot, query.message, int(query.data.removeprefix('users:')))
+
+    async def _show_users(self, bot: Bot, message: MaybeInaccessibleMessage, page: int) -> None:
+        """Перерисовывает страницу. Пользователи не удаляются, так что страница из старой кнопки есть всегда.
+
+        Правит по ID, а не через query: старое сообщение Telegram может прислать недоступным, и query его не правит.
+        """
         users = self.storage.users()
-        text, keyboard = format_users(users), users_keyboard(users)
-        # Без изменений не правим: Telegram ответил бы ошибкой «message is not modified»
-        if (text, keyboard) != (query.message.text, query.message.reply_markup):
-            await query.edit_message_text(text, reply_markup=keyboard)
+        with ignore_unchanged():
+            await bot.edit_message_text(
+                format_users(users, page),
+                chat_id=message.chat.id,
+                message_id=message.message_id,
+                reply_markup=users_keyboard(users, page),
+            )
 
     def recipients(self) -> list[int]:
         """Кому сейчас идут уведомления: владелец и активные пользователи — те же, кого пускает allowed."""
@@ -101,14 +122,35 @@ class Access:
         return OWNER_HELP if chat_id == self.owner_chat_id else HELP
 
 
-def users_keyboard(users: list[User]) -> InlineKeyboardMarkup | None:
-    """Кнопки под /users: заблокированного — разблокировать, остальных (и выбывших, если вернутся) — заблокировать."""
+@contextmanager
+def ignore_unchanged() -> Iterator[None]:
+    """Правка сообщения, которое уже такое, — не ошибка: кнопку нажали повторно.
+
+    Заранее со снимком сообщения в query не сверить: при двойном нажатии он устарел.
+    """
+    try:
+        yield
+    except BadRequest as error:
+        if not error.message.startswith('Message is not modified'):
+            raise
+
+
+def users_keyboard(users: list[User], page: int) -> InlineKeyboardMarkup | None:
+    """Кнопки под страницей /users: заблокированного — разблокировать, остальных (и выбывших, если вернутся) —
+    заблокировать; ниже ◀ ▶, если страниц несколько."""
     rows = [
         [
-            InlineKeyboardButton(f'Разблокировать: {user.name}', callback_data=f'unblock:{user.chat_id}')
+            InlineKeyboardButton(f'Разблокировать: {user.name}', callback_data=f'unblock:{user.chat_id}:{page}')
             if user.status is UserStatus.BLOCKED
-            else InlineKeyboardButton(f'Заблокировать: {user.name}', callback_data=f'block:{user.chat_id}')
+            else InlineKeyboardButton(f'Заблокировать: {user.name}', callback_data=f'block:{user.chat_id}:{page}')
         ]
-        for user in users
+        for user in users_page(users, page)
     ]
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton('◀', callback_data=f'users:{page - 1}'))
+    if page < users_pages(users) - 1:
+        nav.append(InlineKeyboardButton('▶', callback_data=f'users:{page + 1}'))
+    if nav:
+        rows.append(nav)
     return InlineKeyboardMarkup(rows) if rows else None

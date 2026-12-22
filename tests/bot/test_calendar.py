@@ -1,6 +1,8 @@
 import asyncio
 from datetime import date
 
+from telegram.error import BadRequest
+
 from tennis_booking.bot.calendar_keyboard import calendar_keyboard
 from tennis_booking.bot_messages import DENIED, VenueDay, format_day
 from tennis_booking.models import Venue
@@ -95,12 +97,12 @@ def test_calendar_buttons_of_a_blocked_user_are_refused(make_bot, storage):
     assert day.answered == month.answered == 1
 
 
-def test_second_tap_on_the_same_arrow_does_not_edit_the_message(make_bot):
-    january = calendar_keyboard(Venue.LUNDA, date(2027, 1, 1), TODAY, date(2027, 1, 31))
+def test_second_tap_on_the_same_arrow_ignores_that_the_calendar_is_unchanged(make_bot):
+    unchanged = BadRequest('Bad Request: message is not modified: specified new message content is the same')
 
-    pressed = press(make_bot().day_checks.month_button, OWNER, 'cal:lunda:2027-01:2027-01-31', keyboard=january)
+    pressed = press(make_bot().day_checks.month_button, OWNER, 'cal:lunda:2027-01:2027-01-31', edit_error=unchanged)
 
-    assert pressed.edited == []  # Telegram ответил бы «message is not modified»
+    assert len(pressed.edited) == 1
     assert pressed.answered == 1
 
 
@@ -110,10 +112,10 @@ def test_buttons_of_an_inaccessible_old_message_answer_in_the_chat(make_bot, sto
     storage.set_user_status(USER, UserStatus.BLOCKED)
     bot = make_bot(service)
 
-    checked = press(bot.day_checks.day_button, OWNER, 'day:spartak:2026-12-12', accessible=False)
-    passed = press(bot.day_checks.day_button, OWNER, 'day:any:2026-12-06', accessible=False)
-    denied = press(bot.day_checks.day_button, USER, 'day:any:2026-12-12', accessible=False)
-    month = press(bot.day_checks.month_button, OWNER, 'cal:any:2027-01:2027-01-31', accessible=False)
+    checked = press(bot.day_checks.day_button, OWNER, 'day:spartak:2026-12-12')
+    passed = press(bot.day_checks.day_button, OWNER, 'day:any:2026-12-06')
+    denied = press(bot.day_checks.day_button, USER, 'day:any:2026-12-12')
+    month = press(bot.day_checks.month_button, OWNER, 'cal:any:2027-01:2027-01-31')
 
     assert checked.texts[-1] == format_day(DAY, [VenueDay(Venue.SPARTAK, [])])
     assert passed.texts == ['06.12.2026 уже прошло']

@@ -1,5 +1,6 @@
 """Тексты бота: справка и отказы, разбор /courts, слоты дня по клубам, /status. Без Telegram и без состояния."""
 
+import math
 import string
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -8,6 +9,9 @@ from tennis_booking.models import MonthCheck, Slot, Venue
 from tennis_booking.storage import User, UserStatus
 
 TELEGRAM_LIMIT = 4096  # лимит sendMessage; длину считаем в UTF-16 — это не меньше числа символов
+# Строка /users — до ~215 символов: имя в Telegram до 129, @username до 32. Эмодзи в UTF-16 — две единицы, поэтому
+# 15 самых длинных строк влезают в TELEGRAM_LIMIT, пока в каждом имени не больше ~50 эмодзи; больше — не рассчитываем
+USERS_PER_PAGE = 15
 WEEKDAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс']
 VENUE_TITLES = {Venue.SPARTAK: 'Спартак', Venue.LUNDA: 'Lunda'}
 # Почему у площадки пустой день. Спартак открывает следующий месяц целиком в неизвестный день — до этого он пуст;
@@ -165,14 +169,26 @@ def format_status(month: date, notified_at: datetime | None, undelivered: bool, 
     return '\n'.join(lines)
 
 
-def format_users(users: list[User]) -> str:
-    """Ответ /users для владельца: кто пользуется ботом. Кнопки блокировки — в bot/access.py."""
+def users_pages(users: list[User]) -> int:
+    return max(1, math.ceil(len(users) / USERS_PER_PAGE))
+
+
+def users_page(users: list[User], page: int) -> list[User]:
+    """Пользователи страницы `page` списка /users, страницы с 0."""
+    return users[page * USERS_PER_PAGE : (page + 1) * USERS_PER_PAGE]
+
+
+def format_users(users: list[User], page: int) -> str:
+    """Страница ответа /users для владельца: кто пользуется ботом. Кнопки блокировки — в bot/access.py."""
     if not users:
         return 'Пользователей пока нет.'
     active = sum(user.status is UserStatus.ACTIVE for user in users)
-    lines = [f'Пользователей: {len(users)}, активных: {active}.']
-    lines += [
+    header = f'Пользователей: {len(users)}, активных: {active}.'
+    if (pages := users_pages(users)) > 1:
+        header += f' Страница {page + 1} из {pages}.'
+    first = page * USERS_PER_PAGE + 1
+    lines = [header] + [
         f'{n}. {user.name} — {USER_STATUSES[user.status]}, с {user.joined_at:%d.%m.%Y}'
-        for n, user in enumerate(users, start=1)
+        for n, user in enumerate(users_page(users, page), start=first)
     ]
     return '\n'.join(lines)

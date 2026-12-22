@@ -10,7 +10,7 @@ from telegram import Bot, Message, Update
 from telegram.error import Forbidden
 from telegram.ext import ContextTypes
 
-from tennis_booking.bot.access import Access
+from tennis_booking.bot.access import Access, ignore_unchanged
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot.calendar_keyboard import calendar_keyboard, parse_day_button, parse_month_button
 from tennis_booking.bot.menu import CLUB_BUTTONS
@@ -69,17 +69,20 @@ class DayChecks:
         await self._send_calendar(update.effective_message, CLUB_BUTTONS[update.effective_message.text])
 
     async def month_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """◀ ▶ календаря: тот же календарь на другой месяц, в том же сообщении."""
+        """◀ ▶ календаря: тот же календарь на другой месяц, в том же сообщении.
+
+        Правит по ID, а не через query: старое сообщение Telegram может прислать недоступным, и query его не правит.
+        """
         query = update.callback_query
         await query.answer()
         if not await self.access.can_use_bot(update):
             return
         venue, month, last_day = parse_month_button(query.data)
         keyboard = calendar_keyboard(venue, month, self.now().date(), last_day)
-        # Двойное нажатие той же стрелки: Telegram ответил бы ошибкой «message is not modified». У недоступного
-        # сообщения клавиатуры нет — правим
-        if keyboard != getattr(query.message, 'reply_markup', None):
-            await query.edit_message_reply_markup(keyboard)
+        with ignore_unchanged():
+            await context.bot.edit_message_reply_markup(
+                chat_id=query.message.chat.id, message_id=query.message.message_id, reply_markup=keyboard
+            )
 
     async def day_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """День в календаре: та же проверка, что /courts с датой. Календарь остаётся — можно выбрать ещё день.

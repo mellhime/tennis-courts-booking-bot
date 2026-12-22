@@ -4,11 +4,13 @@ import asyncio
 import threading
 import time
 from collections.abc import Coroutine
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from telegram.error import TimedOut
+from telegram import Chat as TelegramChat
+from telegram import InaccessibleMessage
+from telegram.error import BadRequest, TimedOut
 
 from tennis_booking.bot_messages import VenueDay, format_day
 from tennis_booking.models import Club, Court, MonthCheck, Service, Slot, Venue
@@ -18,6 +20,7 @@ OWNER = 111
 USER = 222
 NOW = datetime(2026, 12, 7, 13, 0)
 DAY = date(2026, 12, 12)
+MESSAGE_ID = 7  # сообщение с нажатой кнопкой
 WATCH_DAY = datetime(2026, 12, 20, 9, 0)
 JANUARY = date(2027, 1, 1)
 HARD = Club(id='hard', title='КРЫТЫЕ КОРТЫ ХАРД')
@@ -39,7 +42,7 @@ def add_users(storage: Storage, *statuses: UserStatus) -> list[int]:
     """Пользователи 1001, 1002, … с этими статусами, в порядке прихода."""
     chat_ids = []
     for n, status in enumerate(statuses, start=1):
-        storage.add_user(1000 + n, f'Игрок {n}', datetime(2026, 12, 11, 10, n))
+        storage.add_user(1000 + n, f'Игрок {n}', datetime(2026, 12, 11, 10) + timedelta(minutes=n))
         storage.set_user_status(1000 + n, status)
         chat_ids.append(1000 + n)
     return chat_ids
@@ -181,33 +184,39 @@ def run_job(job, failures: int = 0, data: object = None) -> list[str]:
 
 class Press(Chat):
     """Нажатие inline-кнопки `data` в сообщении бота: ответы — в `texts`, новая клавиатура того же сообщения — в
-    `edited`, `answered` — сколько раз сняты «часики»."""
+    `edited`, `answered` — сколько раз сняты «часики». `edit_error` — ответ Telegram на правку."""
 
-    def __init__(self, chat_id: int, data: str, keyboard: object = None, accessible: bool = True) -> None:
+    def __init__(self, chat_id: int, data: str, edit_error: BadRequest | None = None) -> None:
         super().__init__(chat_id)
-        self.message.reply_markup = keyboard
+        self.edit_error = edit_error
         self.edited: list[object] = []
         self.answered = 0
         self.query = SimpleNamespace(
             data=data,
-            message=self.message if accessible else SimpleNamespace(),  # недоступное: без текста и клавиатуры
+            message=InaccessibleMessage(TelegramChat(chat_id, TelegramChat.PRIVATE), MESSAGE_ID),
             answer=AsyncMock(side_effect=self._answer),
-            edit_message_reply_markup=AsyncMock(side_effect=self.edited.append),
         )
+        self.bot.edit_message_reply_markup = self._edit
 
     async def _answer(self, text: str | None = None) -> None:
         self.answered += 1
 
+    async def _edit(self, chat_id: int, message_id: int, reply_markup: object) -> None:
+        assert (chat_id, message_id) == (self.chat_id, MESSAGE_ID)
+        self.edited.append(reply_markup)
+        if self.edit_error:
+            raise self.edit_error
 
-def press(handler, chat_id: int, data: str, keyboard: object = None, accessible: bool = True) -> Press:
-    """Вызывает обработчик inline-кнопки `data` в сообщении с клавиатурой `keyboard`, как Telegram.
 
-    `accessible=False` — старое сообщение, которое Telegram прислал недоступным: effective_message у PTB тогда None.
+def press(handler, chat_id: int, data: str, edit_error: BadRequest | None = None) -> Press:
+    """Вызывает обработчик inline-кнопки `data`, как Telegram.
+
+    Сообщение с кнопкой — старое, Telegram прислал его недоступным: effective_message у PTB тогда None.
     """
-    pressed = Press(chat_id, data, keyboard, accessible)
+    pressed = Press(chat_id, data, edit_error)
     update = SimpleNamespace(
         effective_chat=pressed.chat,
-        effective_message=pressed.message if accessible else None,
+        effective_message=None,
         callback_query=pressed.query,
     )
     asyncio.run(handler(update, SimpleNamespace(bot=pressed.bot)))

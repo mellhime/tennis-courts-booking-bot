@@ -12,7 +12,7 @@ from telegram import Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from tennis_booking.bot.access import USER_BUTTON, Access
+from tennis_booking.bot.access import USER_BUTTON, USERS_PAGE_BUTTON, Access
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot.calendar_keyboard import DAY_BUTTON, MONTH_BUTTON, NOOP
 from tennis_booking.bot.courts import DayChecks
@@ -87,6 +87,7 @@ class CourtsBot:
             CommandHandler('users', self.access.users, filters=new & filters.Chat(self.access.owner_chat_id))
         )
         app.add_handler(CallbackQueryHandler(self.access.user_button, pattern=USER_BUTTON))
+        app.add_handler(CallbackQueryHandler(self.access.users_page_button, pattern=USERS_PAGE_BUTTON))
         app.add_handler(CallbackQueryHandler(self.day_checks.month_button, pattern=MONTH_BUTTON))
         app.add_handler(CallbackQueryHandler(self.day_checks.day_button, pattern=DAY_BUTTON, block=False))
         app.add_handler(CallbackQueryHandler(answer_quietly, pattern=f'^{NOOP}$'))

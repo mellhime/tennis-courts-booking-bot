@@ -4,6 +4,7 @@ import pytest
 
 from tennis_booking.bot_messages import (
     TELEGRAM_LIMIT,
+    USERS_PER_PAGE,
     VenueDay,
     WatchAttempt,
     format_day,
@@ -182,7 +183,7 @@ def test_format_users():
         User(chat_id=3, name='Вика', status=UserStatus.LEFT, joined_at=datetime(2026, 12, 12, 10, 0)),
     ]
 
-    assert format_users(users) == (
+    assert format_users(users, 0) == (
         'Пользователей: 3, активных: 1.\n'
         '1. Аня (@anya) — активен, с 11.12.2026\n'
         '2. Боря — заблокирован, с 12.12.2026\n'
@@ -191,4 +192,28 @@ def test_format_users():
 
 
 def test_format_users_without_users():
-    assert format_users([]) == 'Пользователей пока нет.'
+    assert format_users([], 0) == 'Пользователей пока нет.'
+
+
+def test_format_users_pages_number_users_through_the_list():
+    users = [
+        User(chat_id=n, name=f'Игрок {n}', status=UserStatus.ACTIVE, joined_at=datetime(2026, 12, 11))
+        for n in range(1, 2 * USERS_PER_PAGE + 2)
+    ]
+
+    pages = [format_users(users, page).splitlines() for page in range(3)]
+
+    assert [page[0] for page in pages] == [f'Пользователей: 31, активных: 31. Страница {n} из 3.' for n in (1, 2, 3)]
+    assert pages[1][1] == '16. Игрок 16 — активен, с 11.12.2026'
+    assert pages[2][1:] == ['31. Игрок 31 — активен, с 11.12.2026']
+
+
+def test_format_users_page_with_the_longest_names_fits_in_a_message():
+    part = '🎾' * 25 + 'Я' * 39  # имя и фамилия в Telegram — до 64 символов, username — до 32
+    name = f'{part} {part} (@{"a" * 32})'
+    users = [
+        User(chat_id=n, name=name, status=UserStatus.LEFT, joined_at=datetime(2026, 12, 11))
+        for n in range(10_000, 10_000 + 2 * USERS_PER_PAGE)
+    ]
+
+    assert len(format_users(users, 1).encode('utf-16-le')) <= 2 * TELEGRAM_LIMIT
