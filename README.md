@@ -39,3 +39,30 @@
 
 Устройство API и его ограничения — в [docs/reservi.md](docs/reservi.md) («Спартак») и
 [docs/lunda.md](docs/lunda.md) (Lunda).
+
+## Запуск
+
+Нужны Python 3.13 и [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv sync
+cp .env.example .env                 # заполнить
+uv run courts-bot                    # бот
+uv run check-courts day 2027-01-15   # свободные корты на дату
+uv run check-courts month 2027-01    # открыта ли запись на месяц в «Спартаке»
+```
+
+Переменные — в `.env` или окружении, окружение важнее:
+
+- `API_URL`, `API_KEY` — API виджета «Спартака», нужны боту и CLI;
+- `TG_TOKEN` — токен бота от [@BotFather](https://t.me/BotFather), `TG_CHAT_ID` — Telegram ID владельца; нужны
+  только боту;
+- `LOG_LEVEL` — уровень логов, по умолчанию `INFO`.
+
+На сервере бот работает как сервис systemd: юнит — [deploy/courts-bot.service](deploy/courts-bot.service).
+
+Тесты и линтер: `uv run pytest`, `uv run ruff check`.
+
+## Лицензия
+
+[MIT](LICENSE).
