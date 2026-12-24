@@ -4,8 +4,8 @@ import pytest
 
 from tennis_booking.models import Court, Service, Slot
 from tennis_booking.sources import DayPassed, NotOpenYet
-from tennis_booking.sources.lunda.api import CLUB
 from tennis_booking.sources.lunda.source import LundaSource
+from tests.sources.lunda.samples import CLUB
 
 DAY = date(2026, 12, 18)
 SINGLES = Court(club=CLUB, id='auto-0000002', title='Крытые одиночные корты', service=Service('s', 'Менее 4', 2500))

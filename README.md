@@ -55,6 +55,8 @@ uv run check-courts month 2027-01    # открыта ли запись на м�
 Переменные — в `.env` или окружении, окружение важнее:
 
 - `API_URL`, `API_KEY` — API виджета «Спартака», нужны боту и CLI;
+- `LUNDA_SALT`, `LUNDA_CLUB_ID` — соль подписи запросов и ID клуба в виджете Lunda, нужны боту и
+  `check-courts day`;
 - `TG_TOKEN` — токен бота от [@BotFather](https://t.me/BotFather), `TG_CHAT_ID` — Telegram ID владельца; нужны
   только боту;
 - `LOG_LEVEL` — уровень логов, по умолчанию `INFO`.

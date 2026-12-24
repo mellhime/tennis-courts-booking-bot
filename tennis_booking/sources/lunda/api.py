@@ -12,17 +12,16 @@ from email.utils import format_datetime
 
 import httpx
 
+from tennis_booking.config import LundaSettings
 from tennis_booking.models import Club, Slot
 from tennis_booking.sources import ApiError
 from tennis_booking.sources.lunda.responses import Json, parse_max_date, parse_offers, parse_slot_times
 
 BASE_URL = 'https://app.lundapadel.ru/api/booking2/'
-# Соль подписи из JS виджета. Сменят — все запросы получат HTTP 400; где искать новую — в docs/lunda.md
-SALT = 'test-salt'
-CLUB = Club(id='00000000-0000-4000-8000-000000000001', title='Стадион «Связист»')
+CLUB_TITLE = 'Стадион «Связист»'
 DURATION_MIN = 60  # слоты на час, как у «Спартака»
 HEADERS = {'Content-Type': 'application/json', 'Accept-Language': 'ru-RU'}  # без ru-RU категории придут по-английски
-# TLS-рукопожатие с Lunda изредка виснет (22.12 с VPS: 1 на ~110 соединений). Повторяется только установка соединения —
+# TLS-рукопожатие с Lunda изредка виснет. Повторяется только установка соединения —
 # запрос ещё не отправлен, дублей нет; паузы httpcore — 0 и 0,5 с
 CONNECT_RETRIES = 2
 TIMEOUT = httpx.Timeout(30, connect=10)
@@ -30,14 +29,18 @@ TIMEOUT = httpx.Timeout(30, connect=10)
 log = logging.getLogger(__name__)
 
 
-def signed_headers(now: datetime) -> dict[str, str]:
+def signed_headers(now: datetime, salt: str) -> dict[str, str]:
     """Подпись, как у виджета: X-Date — время запроса, X-Api-Token — sha256 от него и соли. `now` — с часовым поясом."""
     stamp = format_datetime(now.astimezone(UTC), usegmt=True)
-    return {'X-Date': stamp, 'X-Api-Token': hashlib.sha256((stamp + SALT).encode()).hexdigest()}
+    return {'X-Date': stamp, 'X-Api-Token': hashlib.sha256((stamp + salt).encode()).hexdigest()}
 
 
 class LundaApi:
-    def __init__(self, request_delay: float = 0.2, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self, settings: LundaSettings, request_delay: float = 0.2, transport: httpx.BaseTransport | None = None
+    ) -> None:
+        self.salt = settings.salt
+        self.club = Club(id=settings.club_id, title=CLUB_TITLE)
         self.request_delay = request_delay  # пауза после запроса: на день — запрос на каждое свободное время
         # Соединение живёт между запросами: проверка дня — десятки запросов подряд, и рукопожатие на каждый — это и
         # время, и лишний шанс зависнуть. Клиент потокобезопасен: календарь и проверки зовут API из разных потоков
@@ -45,17 +48,17 @@ class LundaApi:
 
     def max_date(self) -> date:
         """Последний день, на который открыта запись."""
-        return parse_max_date(self._call('available-dates', {'preferredClubs': [CLUB.id]}))
+        return parse_max_date(self._call('available-dates', {'preferredClubs': [self.club.id]}))
 
     def slot_times(self, day: date) -> list[datetime]:
         """Время начала свободных часовых слотов на `day`."""
-        params = {'clubUids': [CLUB.id], 'date': day.isoformat()}
-        return parse_slot_times(self._call('available-slots', params), CLUB, day)
+        params = {'clubUids': [self.club.id], 'date': day.isoformat()}
+        return parse_slot_times(self._call('available-slots', params), self.club, day)
 
     def offers(self, starts_at: datetime) -> list[Slot]:
         """Свободные на `starts_at` категории кортов с ценой часа."""
-        params = {'clubUid': CLUB.id, 'slot': starts_at.isoformat()}
-        return parse_offers(self._call('offers', params), CLUB, starts_at, DURATION_MIN)
+        params = {'clubUid': self.club.id, 'slot': starts_at.isoformat()}
+        return parse_offers(self._call('offers', params), self.club, starts_at, DURATION_MIN)
 
     def _call(self, method: str, params: Json) -> Json:
         body = {
@@ -67,7 +70,7 @@ class LundaApi:
                 **params,
             }
         }
-        headers = HEADERS | signed_headers(datetime.now(UTC))
+        headers = HEADERS | signed_headers(datetime.now(UTC), self.salt)
         started = time.monotonic()
         try:
             response = self.client.post(BASE_URL + method, content=json.dumps(body).encode(), headers=headers)

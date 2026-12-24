@@ -12,13 +12,19 @@ ENV_FILE = PROJECT_DIR / '.env'
 DB_FILE = PROJECT_DIR / 'courts-bot.sqlite3'  # состояние бота; в .gitignore — там бывают Telegram ID
 LOG_FORMAT = '%(asctime)s %(levelname)s %(name)s: %(message)s'
 QUIET_LOGGERS = ('httpx', 'httpcore', 'apscheduler')  # на INFO — каждый опрос Telegram и запуск задачи: шум
-SECRET_VARIABLES = ('TG_TOKEN', 'API_KEY')  # их значения маскируются во всех строках лога
+SECRET_VARIABLES = ('TG_TOKEN', 'API_KEY', 'LUNDA_SALT')  # их значения маскируются во всех строках лога
 
 
 @dataclass(frozen=True)
 class ApiSettings:
     url: str
     key: str
+
+
+@dataclass(frozen=True)
+class LundaSettings:
+    salt: str  # соль подписи запросов виджета
+    club_id: str
 
 
 @dataclass(frozen=True)
@@ -64,6 +70,14 @@ def api_settings() -> ApiSettings:
     if not url or not key:
         raise RuntimeError('API_URL и API_KEY должны быть заданы в .env или окружении')
     return ApiSettings(url=url, key=key)
+
+
+def lunda_settings() -> LundaSettings:
+    salt = os.environ.get('LUNDA_SALT')
+    club_id = os.environ.get('LUNDA_CLUB_ID')
+    if not salt or not club_id:
+        raise RuntimeError('LUNDA_SALT и LUNDA_CLUB_ID должны быть заданы в .env или окружении')
+    return LundaSettings(salt=salt, club_id=club_id)
 
 
 def telegram_settings() -> TelegramSettings:

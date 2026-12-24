@@ -9,7 +9,7 @@ import sys
 from datetime import date, datetime
 
 from tennis_booking.bot_messages import day_title
-from tennis_booking.config import api_settings, configure_logging, load_env_file
+from tennis_booking.config import api_settings, configure_logging, load_env_file, lunda_settings
 from tennis_booking.dates import moscow_now
 from tennis_booking.models import MonthCheck, Slot
 from tennis_booking.sources import ApiError, DayPassed, NotOpenYet, Source
@@ -105,7 +105,7 @@ def main() -> int:
     try:
         reservi = ReserviSource(CalendarApi(api_settings()))
         if args.command == 'day':
-            slots, answered = slots_on(args.day, {'Спартак': reservi, 'Lunda': LundaSource(LundaApi())})
+            slots, answered = slots_on(args.day, {'Спартак': reservi, 'Lunda': LundaSource(LundaApi(lunda_settings()))})
             output = [slot.to_dict() for slot in slots] if args.json else format_day(args.day, slots)
         else:
             result = reservi.check_month(args.month)

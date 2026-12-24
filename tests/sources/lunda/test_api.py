@@ -11,9 +11,9 @@ import pytest
 
 from tennis_booking.sources import ApiError
 from tennis_booking.sources.lunda import api as api_client
-from tennis_booking.sources.lunda.api import CLUB, CONNECT_RETRIES, SALT, LundaApi, signed_headers
+from tennis_booking.sources.lunda.api import CONNECT_RETRIES, LundaApi, signed_headers
 from tennis_booking.sources.lunda.responses import parse_offers, parse_slot_times
-from tests.sources.lunda.samples import load_fixture
+from tests.sources.lunda.samples import CLUB, SETTINGS, load_fixture
 
 
 @pytest.fixture
@@ -33,12 +33,14 @@ def lunda() -> SimpleNamespace:
         queue.extend(responses)
         return sent
 
-    return SimpleNamespace(api=LundaApi(request_delay=0, transport=httpx.MockTransport(handle)), respond=respond)
+    return SimpleNamespace(
+        api=LundaApi(SETTINGS, request_delay=0, transport=httpx.MockTransport(handle)), respond=respond
+    )
 
 
 def test_signature_matches_the_widget():
-    # Пара, снятая с запроса виджета в браузере 15.12
-    assert signed_headers(datetime(2026, 12, 15, 18, 35, 58, tzinfo=UTC)) == {
+    # sha256('Tue, 15 Dec 2026 18:35:58 GMT' + 'test-salt') в hex
+    assert signed_headers(datetime(2026, 12, 15, 18, 35, 58, tzinfo=UTC), 'test-salt') == {
         'X-Date': 'Tue, 15 Dec 2026 18:35:58 GMT',
         'X-Api-Token': '93c93cc64ffc5860151278d78ce77e93f2d084adc609521e77e47c074e000122',
     }
@@ -56,7 +58,7 @@ def test_slot_times_sends_signed_widget_request(lunda):
     assert request.headers['Content-Type'] == 'application/json'
     assert request.headers['Accept-Language'] == 'ru-RU'
     stamp = request.headers['X-Date']
-    assert request.headers['X-Api-Token'] == hashlib.sha256((stamp + SALT).encode()).hexdigest()
+    assert request.headers['X-Api-Token'] == hashlib.sha256((stamp + SETTINGS.salt).encode()).hexdigest()
     assert json.loads(request.content) == {
         'parameters': {
             'system': 'WIDGET',
@@ -120,7 +122,7 @@ def test_no_connection_is_api_error(lunda):
 
 
 def test_broken_tls_handshake_is_retried(monkeypatch):
-    # как 22.12 с VPS: TCP-соединение есть, а TLS-рукопожатие не проходит
+    # TCP-соединение есть, а TLS-рукопожатие не проходит
     monkeypatch.setattr('httpcore._sync.connection.RETRIES_BACKOFF_FACTOR', 0)  # без паузы 0,5 с между попытками
     server = socket.create_server(('127.0.0.1', 0))
     monkeypatch.setattr(api_client, 'BASE_URL', f'https://127.0.0.1:{server.getsockname()[1]}/')
@@ -139,7 +141,7 @@ def test_broken_tls_handshake_is_retried(monkeypatch):
     threading.Thread(target=drop, daemon=True).start()
     try:
         with pytest.raises(ApiError, match='Lunda не ответила'):
-            LundaApi(request_delay=0).max_date()
+            LundaApi(SETTINGS, request_delay=0).max_date()
     finally:
         server.close()
     assert connections == 1 + CONNECT_RETRIES

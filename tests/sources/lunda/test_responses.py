@@ -5,9 +5,8 @@ import pytest
 
 from tennis_booking.models import Club
 from tennis_booking.sources import ApiError
-from tennis_booking.sources.lunda.api import CLUB
 from tennis_booking.sources.lunda.responses import parse_max_date, parse_offers, parse_slot_times
-from tests.sources.lunda.samples import load_fixture
+from tests.sources.lunda.samples import CLUB, load_fixture
 
 DEC_18 = date(2026, 12, 18)
 DEC_19 = date(2026, 12, 19)
