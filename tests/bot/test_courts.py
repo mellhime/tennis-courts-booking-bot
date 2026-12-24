@@ -148,7 +148,7 @@ def test_api_error_without_text_is_named_by_its_type(make_bot):
 def test_telegram_timeout_on_intro_is_answered_and_not_pending(make_bot, storage):
     service = FakeService()
 
-    replies = send(make_bot(service).day_checks.courts, OWNER, ['2026-12-12'], failures=1)  # 09.12: «Проверяю…» не ушло
+    replies = send(make_bot(service).day_checks.courts, OWNER, ['2026-12-12'], failures=1)  # «Проверяю…» не ушло
 
     assert service.days == []
     assert replies == [FAILED]

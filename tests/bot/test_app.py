@@ -174,7 +174,7 @@ def test_messages_outside_private_chats_are_ignored(make_bot):
 
 
 def test_telegram_request_retries_broken_tls_handshake(monkeypatch):
-    # как 10.12 на VPS: TCP-соединение есть, TLS-рукопожатие обрывается
+    # TCP-соединение есть, TLS-рукопожатие обрывается
     monkeypatch.setattr('httpcore._async.connection.RETRIES_BACKOFF_FACTOR', 0)  # без пауз 0,5 и 1 с между попытками
     connections = 0
 

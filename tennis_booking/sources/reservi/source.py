@@ -10,7 +10,7 @@ from tennis_booking.models import Court, MonthCheck, Service, Slot, Week
 from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
 from tennis_booking.sources.reservi.api import CalendarApi
 
-API_WORKERS = 4  # одновременных запросов недель: спайк 11.12 — 15 кортов за 8–10 с вместо 28–42, с 8 не быстрее
+API_WORKERS = 4  # одновременных запросов недель: 15 кортов за 8–10 с вместо 28–42, с 8 не быстрее
 COURTS_TTL = timedelta(days=1)  # клубы, тарифы и корты почти не меняются, а это 5 последовательных запросов
 # Повторный /courts на любой день той же недели — без 15 запросов. Цена: слот, занятый за это время, ещё виден
 WEEKS_TTL = timedelta(minutes=5)

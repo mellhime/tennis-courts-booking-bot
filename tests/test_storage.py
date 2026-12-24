@@ -125,7 +125,7 @@ def test_status_of_unknown_chat_is_not_set(storage):
     assert storage.user_status(OWNER) is None
 
 
-def test_database_from_before_deliveries_keeps_notified_months(db_path):  # база на VPS с 10.12
+def test_database_from_before_deliveries_keeps_notified_months(db_path):  # база до 0.1.0
     db = sqlite3.connect(db_path)
     db.executescript(
         'CREATE TABLE notified_months (month TEXT PRIMARY KEY, notified_at TEXT NOT NULL);'
