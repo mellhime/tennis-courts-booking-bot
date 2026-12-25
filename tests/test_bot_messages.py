@@ -73,7 +73,7 @@ def test_format_day_has_a_section_per_venue_with_slots_by_club():
         'КРЫТЫЕ КОРТЫ ХАРД · до N человек\n'
         '07:00  Корт №1 — 3400₽\n'
         '\n'
-        'Lunda, свободных слотов: 1\n'
+        'Связист, свободных слотов: 1\n'
         '\n'
         'Стадион «Связист» · до N человек\n'
         '08:00  Крытые парные корты — 2500₽'
@@ -84,7 +84,7 @@ def test_format_day_has_a_section_per_venue_with_slots_by_club():
     ('venue', 'section'),
     [
         (Venue.SPARTAK, 'Спартак: свободных кортов нет — всё занято или запись ещё не открыта.'),
-        (Venue.LUNDA, 'Lunda: свободных кортов нет — всё занято.'),  # день за maxDate — closed_after
+        (Venue.LUNDA, 'Связист: свободных кортов нет — всё занято.'),  # день за maxDate — closed_after
     ],
 )
 def test_format_day_without_slots_names_only_possible_reasons(venue, section):
@@ -97,18 +97,18 @@ def test_format_day_says_after_which_day_booking_is_not_open():
         VenueDay(Venue.LUNDA, [], closed_after=date(2026, 12, 31)),
     ]
 
-    assert format_day(DAY, venues).endswith('\n\nLunda: запись пока не открыта дальше 31.12.2026.')
+    assert format_day(DAY, venues).endswith('\n\nСвязист: запись пока не открыта дальше 31.12.2026.')
 
 
 def test_format_day_shows_the_venue_that_failed_next_to_the_other():
-    venues = [VenueDay(Venue.SPARTAK, []), VenueDay(Venue.LUNDA, [], error='Lunda ответила HTTP 400')]
+    venues = [VenueDay(Venue.SPARTAK, []), VenueDay(Venue.LUNDA, [], error='«Связист» ответил HTTP 400')]
 
     assert format_day(DAY, venues) == (
         '12.12 (сб)\n'
         '\n'
         'Спартак: свободных кортов нет — всё занято или запись ещё не открыта.\n'
         '\n'
-        'Lunda: не удалось получить расписание (Lunda ответила HTTP 400), попробуй позже.'
+        'Связист: не удалось получить расписание («Связист» ответил HTTP 400), попробуй позже.'
     )
 
 
@@ -124,7 +124,7 @@ def test_format_month_open():
 
 def test_format_lunda_open():
     assert format_lunda_open(JANUARY, date(2027, 1, 31)) == (
-        'Lunda: открылась запись на 01.2027 — до 31.01.\nВыбери дату: /courts lunda'
+        'Связист: открылась запись на 01.2027 — до 31.01.\nВыбери дату: /courts lunda'
     )
 
 
@@ -148,12 +148,12 @@ CHECKED = datetime(2026, 12, 20, 10, 3)
         (ClubWatch(Venue.SPARTAK, NOTICED, False, None), 'Спартак: открыта — заметил 21.12 14:05.'),
         (
             ClubWatch(Venue.LUNDA, NOTICED, True, None),
-            'Lunda: открыта — заметил 21.12 14:05. Уведомление тебе не ушло, повторю через час.',
+            'Связист: открыта — заметил 21.12 14:05. Уведомление тебе не ушло, повторю через час.',
         ),
         (ClubWatch(Venue.SPARTAK, None, False, None), 'Спартак: проверяю раз в час, результата ещё нет.'),
         (
             ClubWatch(Venue.LUNDA, None, False, WatchAttempt(at=CHECKED, month=JANUARY, error=None)),
-            'Lunda: проверяю раз в час, последняя проверка 20.12 10:03 — ещё не открыта.',
+            'Связист: проверяю раз в час, последняя проверка 20.12 10:03 — ещё не открыта.',
         ),
         (
             ClubWatch(Venue.SPARTAK, None, False, WatchAttempt(CHECKED, JANUARY, '1C: Сервер временно не доступен')),
@@ -173,7 +173,7 @@ def test_format_status_has_a_line_per_club():
     clubs = [ClubWatch(Venue.SPARTAK, NOTICED, False, None), ClubWatch(Venue.LUNDA, None, False, None)]
 
     assert format_status(JANUARY, clubs) == (
-        'Запись на 01.2027:\nСпартак: открыта — заметил 21.12 14:05.\nLunda: проверяю раз в час, результата ещё нет.'
+        'Запись на 01.2027:\nСпартак: открыта — заметил 21.12 14:05.\nСвязист: проверяю раз в час, результата ещё нет.'
     )
 
 
