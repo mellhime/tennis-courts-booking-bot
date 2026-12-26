@@ -34,16 +34,16 @@ def test_calendar_of_one_club_uses_its_last_day(make_bot):
 
     texts, markups = calendar_reply(make_bot(FakeService(), lunda).day_checks.courts, ['lunda'])
 
-    assert texts == ['Lunda: выбери дату.']
+    assert texts == ['Связист: выбери дату.']
     assert markups == [calendar_keyboard(Venue.LUNDA, TODAY, TODAY, date(2026, 12, 31))]
 
 
 def test_calendar_says_when_the_last_day_is_unknown(make_bot):
-    lunda = FakeService(error=ApiError('Lunda ответила HTTP 400'))
+    lunda = FakeService(error=ApiError('«Связист» ответил HTTP 400'))
 
     texts, markups = calendar_reply(make_bot(FakeService(), lunda).day_checks.courts, [])
 
-    assert texts == ['Не удалось узнать, до какого дня открыта запись: Lunda ответила HTTP 400\nПопробуй позже.']
+    assert texts == ['Не удалось узнать, до какого дня открыта запись: «Связист» ответил HTTP 400\nПопробуй позже.']
     assert markups == [None]
 
 

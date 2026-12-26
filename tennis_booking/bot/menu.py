@@ -7,5 +7,7 @@ from tennis_booking.models import Venue
 
 STATUS = 'Статус'
 HELP = 'Справка'  # отдельного обработчика нет: любой непонятный текст получает справку
-CLUB_BUTTONS = {VENUE_TITLES[Venue.SPARTAK]: Venue.SPARTAK, VENUE_TITLES[Venue.LUNDA]: Venue.LUNDA, 'Любой клуб': None}
-MENU = ReplyKeyboardMarkup([list(CLUB_BUTTONS), [STATUS, HELP]], resize_keyboard=True, is_persistent=True)
+MENU_CLUBS = {VENUE_TITLES[Venue.SPARTAK]: Venue.SPARTAK, VENUE_TITLES[Venue.LUNDA]: Venue.LUNDA, 'Любой клуб': None}
+# Принимаемые тексты. Клавиатура остаётся у пользователя до следующего /start или /help, и в ней может быть «Lunda»
+CLUB_BUTTONS = MENU_CLUBS | {'Lunda': Venue.LUNDA}
+MENU = ReplyKeyboardMarkup([list(MENU_CLUBS), [STATUS, HELP]], resize_keyboard=True, is_persistent=True)

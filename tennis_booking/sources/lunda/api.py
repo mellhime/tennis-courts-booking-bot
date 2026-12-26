@@ -75,14 +75,14 @@ class LundaApi:
         try:
             response = self.client.post(BASE_URL + method, content=json.dumps(body).encode(), headers=headers)
         except httpx.TransportError as error:  # нет соединения, таймаут, оборванный ответ
-            raise ApiError(f'Lunda не ответила: {str(error) or type(error).__name__}') from error
+            raise ApiError(f'«Связист» не ответил: {str(error) or type(error).__name__}') from error
         if response.is_error:  # 400 — в том числе неверная подпись
             log.warning('Lunda %s: HTTP %d: %s', method, response.status_code, response.text[:300])
-            raise ApiError(f'Lunda ответила HTTP {response.status_code}')
+            raise ApiError(f'«Связист» ответил HTTP {response.status_code}')
         try:
             data = response.json()
         except ValueError as error:  # вместо JSON — например, HTML-страница прокси
-            raise ApiError(f'ответ Lunda — не JSON: {error!r}') from error
+            raise ApiError(f'ответ «Связиста» — не JSON: {error!r}') from error
         log.debug('Lunda %s %s: %.1f с', method, params, time.monotonic() - started)
         time.sleep(self.request_delay)
         return data

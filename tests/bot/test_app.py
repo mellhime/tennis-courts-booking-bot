@@ -141,7 +141,8 @@ def test_edited_message_is_ignored(make_bot, text):
         ('/users', OWNER, 'access.users'),
         ('/users', USER, 'access.help'),  # не владельцу — как любое другое сообщение
         ('Спартак', OWNER, 'day_checks.club_button'),  # кнопки внизу
-        ('Lunda', OWNER, 'day_checks.club_button'),
+        ('Связист', OWNER, 'day_checks.club_button'),
+        ('Lunda', OWNER, 'day_checks.club_button'),  # из клавиатуры, оставшейся у пользователя
         ('Любой клуб', OWNER, 'day_checks.club_button'),
         ('Статус', OWNER, 'watch.status'),
         ('Справка', OWNER, 'access.help'),
