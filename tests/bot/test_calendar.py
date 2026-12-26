@@ -1,10 +1,11 @@
 import asyncio
 from datetime import date
 
+import pytest
 from telegram.error import BadRequest
 
 from tennis_booking.bot.calendar_keyboard import calendar_keyboard
-from tennis_booking.bot_messages import DENIED, VenueDay, format_day
+from tennis_booking.bot_messages import DENIED, LAST_DAY_UNKNOWN, VenueDay, format_day
 from tennis_booking.models import Venue
 from tennis_booking.sources import ApiError
 from tennis_booking.storage import UserStatus
@@ -38,13 +39,22 @@ def test_calendar_of_one_club_uses_its_last_day(make_bot):
     assert markups == [calendar_keyboard(Venue.LUNDA, TODAY, TODAY, date(2026, 12, 31))]
 
 
-def test_calendar_says_when_the_last_day_is_unknown(make_bot):
-    lunda = FakeService(error=ApiError('«Связист» ответил HTTP 400'))
+@pytest.mark.parametrize(
+    ('error', 'logged'),
+    [
+        (ApiError('«Связист» ответил HTTP 400'), 'ApiError: «Связист» ответил HTTP 400'),
+        (TimeoutError(), 'TimeoutError: '),
+    ],
+)
+def test_calendar_says_when_the_last_day_is_unknown(make_bot, caplog, error, logged):
+    lunda = FakeService(error=error)
 
     texts, markups = calendar_reply(make_bot(FakeService(), lunda).day_checks.courts, [])
 
-    assert texts == ['Не удалось узнать, до какого дня открыта запись: «Связист» ответил HTTP 400\nПопробуй позже.']
+    assert texts == ['Не удалось узнать, до какого дня открыта запись. Попробуй позже.']
     assert markups == [None]
+    [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
+    assert warning.getMessage() == f'/courts any: календарь без последнего дня записи: {logged}'
 
 
 def test_month_button_redraws_the_same_message(make_bot):
@@ -158,5 +168,6 @@ def test_pick_button_reports_an_api_error_like_the_courts_calendar(make_bot):
 
     pressed = press(bot.day_checks.pick_button, OWNER, 'pick:lunda:2027-01')
 
+    assert pressed.texts == [LAST_DAY_UNKNOWN]  # без подробностей: они — в логе
+    assert pressed.markups == [None]
     assert (pressed.texts, pressed.markups) == calendar_reply(bot.day_checks.courts, ['lunda'])
-    assert pressed.markups == [None]  # один ответ, и это не календарь

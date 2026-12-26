@@ -29,7 +29,8 @@ OWNER_HELP = HELP + '\n\n/users — пользователи бота, блок�
 DENIED = 'Доступ к боту закрыт.'
 START_FIRST = 'Чтобы пользоваться ботом, отправь /start.'
 FAILED = 'Что-то сломалось, попробуй ещё раз.'
-INTERNAL_ERROR = 'внутренняя ошибка'  # причина в разделе клуба, когда сломался не API, а сам бот
+LAST_DAY_UNKNOWN = 'Не удалось узнать, до какого дня открыта запись. Попробуй позже.'
+ERROR_DETAIL_LIMIT = 200  # в тексте ошибки бывает всё тело ответа API, с ним сообщение не влезло бы в TELEGRAM_LIMIT
 USER_STATUSES = {
     UserStatus.ACTIVE: 'активен',
     UserStatus.BLOCKED: 'заблокирован',
@@ -40,12 +41,12 @@ EDGE_CHARS = string.punctuation + '«»“”„'  # случайные точк
 
 @dataclass(frozen=True)
 class VenueDay:
-    """Ответ площадки на /courts: свободные слоты, запись ещё не открыта или ошибка API."""
+    """Ответ площадки на /courts: свободные слоты, запись ещё не открыта или сбой."""
 
     venue: Venue
     slots: list[Slot]
     closed_after: date | None = None  # не None — запись на день ещё не открыта: дальше этого дня её нет
-    error: str | None = None  # не None — расписание получить не удалось
+    failed: bool = False  # расписание получить не удалось; причина — только в логе
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,9 @@ class WatchAttempt:
 
     at: datetime
     month: date
-    error: str | None  # None — проверка прошла, запись не открыта (открытый месяц виден по уведомлению в Storage)
+    # Подробности сбоя из error_details; None — проверка прошла, запись не открыта (открытый месяц виден по
+    # уведомлению в Storage)
+    error: str | None
 
 
 @dataclass(frozen=True)
@@ -129,8 +132,8 @@ def format_day(day: date, venues: list[VenueDay]) -> str:
 def format_venue_day(result: VenueDay) -> str:
     """Раздел площадки: слоты по клубам, у клуба — его тариф; внутри клуба — в порядке `slots` (по времени)."""
     title = VENUE_TITLES[result.venue]
-    if result.error is not None:
-        return f'{title}: не удалось получить расписание ({result.error}), попробуй позже.'
+    if result.failed:
+        return f'{title}: не удалось получить расписание, попробуй позже.'
     if result.closed_after is not None:
         return f'{title}: запись пока не открыта дальше {result.closed_after:%d.%m.%Y}.'
     if not result.slots:
@@ -163,8 +166,14 @@ def split_message(text: str) -> list[str]:
     return chunks
 
 
-def format_status(month: date, clubs: list[ClubWatch]) -> str:
-    """Ответ /status: `month` — что проверяется, по строке на клуб."""
+def error_details(error: Exception) -> str:
+    """Подробности сбоя для владельца, обрезанные до ERROR_DETAIL_LIMIT; у исключения без текста — его тип."""
+    text = str(error) or type(error).__name__
+    return text if len(text) <= ERROR_DETAIL_LIMIT else text[:ERROR_DETAIL_LIMIT] + '…'
+
+
+def format_status(month: date, clubs: list[ClubWatch], details: bool) -> str:
+    """Ответ /status: `month` — что проверяется, по строке на клуб; `details` — с подробностями сбоя, для владельца."""
     lines = [f'Запись на {month:%m.%Y}:']
     for club in clubs:
         title, last = VENUE_TITLES[club.venue], club.last
@@ -175,7 +184,8 @@ def format_status(month: date, clubs: list[ClubWatch]) -> str:
         elif last is None or last.month != month:
             line = f'{title}: проверяю раз в час, результата ещё нет.'
         elif last.error:
-            line = f'{title}: проверяю раз в час, последняя проверка {last.at:%d.%m %H:%M} не удалась: {last.error}'
+            line = f'{title}: проверяю раз в час, последняя проверка {last.at:%d.%m %H:%M} не удалась'
+            line += f': {last.error}' if details else '.'
         else:
             line = f'{title}: проверяю раз в час, последняя проверка {last.at:%d.%m %H:%M} — ещё не открыта.'
         lines.append(line)

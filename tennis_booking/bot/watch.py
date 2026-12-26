@@ -14,7 +14,14 @@ from telegram.ext import ContextTypes
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot.calendar_keyboard import pick_date_keyboard
-from tennis_booking.bot_messages import ClubWatch, WatchAttempt, format_lunda_open, format_month_open, format_status
+from tennis_booking.bot_messages import (
+    ClubWatch,
+    WatchAttempt,
+    error_details,
+    format_lunda_open,
+    format_month_open,
+    format_status,
+)
 from tennis_booking.dates import next_month
 from tennis_booking.models import Venue
 from tennis_booking.sources import ApiError, Source
@@ -60,7 +67,8 @@ class MonthWatch:
             )
             for venue in Venue
         ]
-        await update.effective_message.reply_text(format_status(month, clubs))
+        details = chat_id == self.access.owner_chat_id
+        await update.effective_message.reply_text(format_status(month, clubs, details))
 
     async def watch_next_month(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Задача на клуб `context.job.data`: когда запись на следующий месяц открылась — один раз уведомляет каждого
@@ -86,11 +94,12 @@ class MonthWatch:
         try:
             message = await self._opened(venue, month)
         except (ApiError, OSError) as error:  # не значит, что записи нет: повторим через час
-            log.warning('Проверка %s: ошибка за %.0f с: %s', label, time.monotonic() - started, error)
-            self.last_watch[venue] = WatchAttempt(at=self.now(), month=month, error=str(error))
+            elapsed = time.monotonic() - started
+            log.warning('Проверка %s: ошибка за %.0f с: %s: %s', label, elapsed, type(error).__name__, error)
+            self.last_watch[venue] = WatchAttempt(at=self.now(), month=month, error=error_details(error))
             return None
         except Exception as error:  # /status не должен показывать прошлую проверку
-            self.last_watch[venue] = WatchAttempt(at=self.now(), month=month, error=str(error) or type(error).__name__)
+            self.last_watch[venue] = WatchAttempt(at=self.now(), month=month, error=error_details(error))
             raise
         elapsed = time.monotonic() - started
         if message:
