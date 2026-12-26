@@ -183,6 +183,8 @@ def test_users_buttons_go_to_their_handler(make_bot, data, handlers):
         ('day:lunda:2026-12-12', ['day_button']),
         ('noop', ['answer_quietly']),  # снять «часики», и только
         ('day:luna:2026-12-12', []),  # не наша кнопка
+        ('pick:lunda:2027-01', ['pick_button']),
+        ('pick:any:2027-01', []),  # уведомление — всегда об одном клубе
     ],
 )
 def test_calendar_buttons_go_to_their_handler(make_bot, data, handlers):
@@ -190,6 +192,16 @@ def test_calendar_buttons_go_to_their_handler(make_bot, data, handlers):
     query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
 
     assert [handler.__name__ for handler in callbacks(app, Update(1, callback_query=query))] == handlers
+
+
+@pytest.mark.parametrize('data', ['day:lunda:2026-12-12', 'pick:lunda:2027-01'])
+def test_buttons_that_wait_for_the_club_api_do_not_block_the_bot(make_bot, data):
+    app = make_bot().application('1:test')
+    query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
+
+    [handler] = [handler for handler in app.handlers[0] if handler.check_update(Update(1, callback_query=query))]
+
+    assert handler.block is False
 
 
 def test_messages_outside_private_chats_are_ignored(make_bot):

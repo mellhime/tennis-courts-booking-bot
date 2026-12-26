@@ -2,6 +2,9 @@
 
 Кнопки несут всё, что нужно для ответа: клуб, месяц или день и последний день записи. Листание месяцев поэтому не
 спрашивает API, а устаревший календарь всё равно проверяется заново, когда по нему выбирают день.
+
+Здесь же кнопка «Выбрать дату» под уведомлением об открытии записи. В ней последнего дня нет: уведомление могут открыть
+через недели, поэтому календарь по ней спрашивает его заново.
 """
 
 import calendar
@@ -16,6 +19,7 @@ ANY = 'any'  # клуб в кнопке, когда выбран любой
 VENUES = '|'.join([ANY, *Venue])
 MONTH_BUTTON = rf'^cal:({VENUES}):\d{{4}}-\d{{2}}:\d{{4}}-\d{{2}}-\d{{2}}$'  # клуб, месяц, последний день записи
 DAY_BUTTON = rf'^day:({VENUES}):\d{{4}}-\d{{2}}-\d{{2}}$'  # клуб и день
+PICK_BUTTON = rf'^pick:({"|".join(Venue)}):\d{{4}}-\d{{2}}$'  # клуб и месяц уведомления
 NOOP = 'noop'  # заголовок, дни недели, пустые клетки и недоступные дни
 MONTHS = [
     'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -53,6 +57,11 @@ def calendar_keyboard(venue: Venue | None, month: date, today: date, last_day: d
     return InlineKeyboardMarkup(rows)
 
 
+def pick_date_keyboard(venue: Venue, month: date) -> InlineKeyboardMarkup:
+    """Кнопка под уведомлением об открытии `month` в клубе: открывает его календарь."""
+    return InlineKeyboardMarkup([[InlineKeyboardButton('Выбрать дату', callback_data=f'pick:{venue}:{month:%Y-%m}')]])
+
+
 def parse_month_button(data: str) -> tuple[Venue | None, date, date]:
     """Клуб (None — любой), первое число месяца и последний день записи."""
     _, club, month, last_day = data.split(':')
@@ -63,6 +72,12 @@ def parse_day_button(data: str) -> tuple[Venue | None, date]:
     """Клуб (None — любой) и день."""
     _, club, day = data.split(':')
     return _venue(club), date.fromisoformat(day)
+
+
+def parse_pick_button(data: str) -> tuple[Venue, date]:
+    """Клуб и первое число месяца из уведомления."""
+    _, club, month = data.split(':')
+    return Venue(club), date.fromisoformat(f'{month}-01')
 
 
 def _month_button(text: str, club: str, month: date, last_day: date) -> InlineKeyboardButton:

@@ -222,3 +222,21 @@ def test_lunda_api_error_is_not_a_notification(make_bot, storage):
     )
     assert send(bot.watch.status, OWNER) == [f'{failed}: «Связист» ответил HTTP 502']
     assert send(bot.watch.status, USER) == [f'{failed}.']
+
+
+@pytest.mark.parametrize(
+    ('venue', 'data'), [(Venue.SPARTAK, 'pick:spartak:2027-01'), (Venue.LUNDA, 'pick:lunda:2027-01')]
+)
+def test_notification_has_a_button_to_pick_a_date_of_its_club_and_month(make_bot, storage, venue, data):
+    storage.add_user(USER, 'Аня', NOW)
+    service = FakeService(now=WATCH_DAY, first_slot=JANUARY_SLOT)
+    bot = make_bot(service, lunda=FakeService(last=date(2027, 1, 31)))
+    recipients = Recipients(errors={OWNER: [TimedOut()]}, venue=venue)
+
+    asyncio.run(bot.watch.watch_next_month(recipients.context))
+    asyncio.run(bot.watch.watch_next_month(recipients.context))  # повтор владельцу — тоже с кнопкой
+
+    assert recipients.received == [USER, OWNER]
+    for markup in recipients.markups:
+        [[button]] = markup.inline_keyboard
+        assert (button.text, button.callback_data) == ('Выбрать дату', data)
