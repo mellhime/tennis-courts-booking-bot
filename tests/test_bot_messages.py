@@ -117,15 +117,12 @@ def test_format_month_open():
 
     assert format_month_open(MonthCheck(month=JANUARY, first_slot=first_slot)) == (
         'Спартак: открылась запись на 01.2027.\n'
-        'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽ (до N человек)\n'
-        'Все слоты на этот день: /courts spartak 2027-01-03'
+        'Первый найденный свободный слот: 03.01 (вс) 10:00, КРЫТЫЕ КОРТЫ ХАРД, Корт №1 — 3400₽ (до N человек)'
     )
 
 
 def test_format_lunda_open():
-    assert format_lunda_open(JANUARY, date(2027, 1, 31)) == (
-        'Связист: открылась запись на 01.2027 — до 31.01.\nВыбери дату: /courts lunda'
-    )
+    assert format_lunda_open(JANUARY, date(2027, 1, 31)) == 'Связист: открылась запись на 01.2027 — до 31.01.'
 
 
 def test_split_message_keeps_lines_and_limit():

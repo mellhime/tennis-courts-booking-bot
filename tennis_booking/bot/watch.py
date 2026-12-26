@@ -13,6 +13,7 @@ from telegram.ext import ContextTypes
 
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
+from tennis_booking.bot.calendar_keyboard import pick_date_keyboard
 from tennis_booking.bot_messages import ClubWatch, WatchAttempt, format_lunda_open, format_month_open, format_status
 from tennis_booking.dates import next_month
 from tennis_booking.models import Venue
@@ -109,13 +110,15 @@ class MonthWatch:
         return format_lunda_open(month, last_day) if last_day >= month else None
 
     async def _deliver(self, bot: Bot, venue: Venue, month: date) -> None:
-        """Отправляет неушедшие уведомления о `month` клуба. Сбой у одного получателя не мешает остальным."""
+        """Отправляет неушедшие уведомления о `month` клуба с кнопкой «Выбрать дату». Сбой у одного получателя не мешает
+        остальным."""
         label = f'{month:%Y-%m} {venue}'
+        keyboard = pick_date_keyboard(venue, month)
         deliveries = self.storage.undelivered(venue, month)
         sent = 0
         for delivery in deliveries:
             try:
-                await bot.send_message(delivery.chat_id, delivery.message)
+                await bot.send_message(delivery.chat_id, delivery.message, reply_markup=keyboard)
                 sent += 1
             except Forbidden:  # получатель заблокировал бота — повтор не поможет
                 log.info('Уведомление о %s: получатель заблокировал бота', label)

@@ -6,13 +6,18 @@ import time
 from collections.abc import Callable
 from datetime import date, datetime
 
-from telegram import Bot, Message, Update
+from telegram import Bot, Update
 from telegram.error import Forbidden
 from telegram.ext import ContextTypes
 
 from tennis_booking.bot.access import Access, ignore_unchanged
 from tennis_booking.bot.api_queue import ApiQueue
-from tennis_booking.bot.calendar_keyboard import calendar_keyboard, parse_day_button, parse_month_button
+from tennis_booking.bot.calendar_keyboard import (
+    calendar_keyboard,
+    parse_day_button,
+    parse_month_button,
+    parse_pick_button,
+)
 from tennis_booking.bot.menu import CLUB_BUTTONS
 from tennis_booking.bot_messages import (
     FAILED,
@@ -58,7 +63,7 @@ class DayChecks:
             await message.reply_text(str(error))
             return
         if day is None:
-            await self._send_calendar(message, venue)
+            await self._send_calendar(context.bot, update.effective_chat.id, venue)
         else:
             await self._start_check(context.bot, update.effective_chat.id, venue, day)
 
@@ -66,7 +71,17 @@ class DayChecks:
         """Кнопка клуба внизу: календарь, как /courts с этим клубом и без даты."""
         if not await self.access.can_use_bot(update):
             return
-        await self._send_calendar(update.effective_message, CLUB_BUTTONS[update.effective_message.text])
+        venue = CLUB_BUTTONS[update.effective_message.text]
+        await self._send_calendar(context.bot, update.effective_chat.id, venue)
+
+    async def pick_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """«Выбрать дату» под уведомлением об открытии: календарь клуба новым сообщением, на месяце из уведомления."""
+        query = update.callback_query
+        await query.answer()
+        if not await self.access.can_use_bot(update):
+            return
+        venue, month = parse_pick_button(query.data)
+        await self._send_calendar(context.bot, update.effective_chat.id, venue, month)
 
     async def month_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """◀ ▶ календаря: тот же календарь на другой месяц, в том же сообщении.
@@ -100,8 +115,9 @@ class DayChecks:
             return
         await self._start_check(context.bot, update.effective_chat.id, venue, day)
 
-    async def _send_calendar(self, message: Message, venue: Venue | None) -> None:
+    async def _send_calendar(self, bot: Bot, chat_id: int, venue: Venue | None, month: date | None = None) -> None:
         """Календарь с текущего месяца до последнего дня записи клуба; у любого клуба — самого позднего из них.
+        Открыт на `month`, а без него или если он уже прошёл — на текущем месяце.
 
         Последний день спрашиваем мимо очередей к API: у «Спартака» он считается без запросов, у Lunda — один лёгкий
         запрос, а в очереди календарь ждал бы полуминутную проверку «Спартака».
@@ -111,13 +127,14 @@ class DayChecks:
             last_days = await asyncio.gather(*(asyncio.to_thread(self.sources[v][0].last_day) for v in venues))
         except (ApiError, OSError) as error:
             log.warning('/courts %s: календарь без последнего дня записи: %s', venue or 'any', error)
-            await message.reply_text(f'Не удалось узнать, до какого дня открыта запись: {error}\nПопробуй позже.')
+            await bot.send_message(
+                chat_id, f'Не удалось узнать, до какого дня открыта запись: {error}\nПопробуй позже.'
+            )
             return
         log.info('/courts %s: календарь до %s', venue or 'any', max(last_days))
         today = self.now().date()
-        await message.reply_text(
-            calendar_title(venue), reply_markup=calendar_keyboard(venue, today, today, max(last_days))
-        )
+        keyboard = calendar_keyboard(venue, max(month or today, today), today, max(last_days))
+        await bot.send_message(chat_id, calendar_title(venue), reply_markup=keyboard)
 
     async def _start_check(self, bot: Bot, chat_id: int, venue: Venue | None, day: date) -> None:
         """Проверка дня из команды или кнопки календаря."""

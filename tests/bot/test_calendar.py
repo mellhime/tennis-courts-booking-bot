@@ -122,3 +122,41 @@ def test_buttons_of_an_inaccessible_old_message_answer_in_the_chat(make_bot, sto
     assert denied.texts == [DENIED]
     assert month.edited == [calendar_keyboard(None, date(2027, 1, 1), TODAY, date(2027, 1, 31))]
     assert service.days == [DAY]
+
+
+def test_pick_button_sends_the_calendar_of_its_club_on_the_month_of_the_notification(make_bot):
+    lunda = FakeService(last=date(2027, 1, 20))
+
+    pressed = press(make_bot(FakeService(), lunda).day_checks.pick_button, OWNER, 'pick:lunda:2027-01')
+
+    assert pressed.texts == ['Связист: выбери дату.']
+    assert pressed.markups == [calendar_keyboard(Venue.LUNDA, date(2027, 1, 1), TODAY, date(2027, 1, 20))]
+    assert pressed.edited == []  # уведомление остаётся как было
+    assert pressed.answered == 1
+
+
+def test_pick_button_of_a_passed_month_opens_the_current_one(make_bot):
+    pressed = press(make_bot().day_checks.pick_button, OWNER, 'pick:spartak:2026-11')
+
+    assert pressed.texts == ['Спартак: выбери дату.']
+    assert pressed.markups == [calendar_keyboard(Venue.SPARTAK, TODAY, TODAY, date(2027, 1, 31))]
+
+
+def test_pick_button_of_a_blocked_user_is_refused(make_bot, storage):
+    storage.add_user(USER, 'Аня', NOW)
+    storage.set_user_status(USER, UserStatus.BLOCKED)
+
+    pressed = press(make_bot().day_checks.pick_button, USER, 'pick:lunda:2027-01')
+
+    assert pressed.texts == [DENIED]
+    assert pressed.markups == [None]
+    assert pressed.answered == 1
+
+
+def test_pick_button_reports_an_api_error_like_the_courts_calendar(make_bot):
+    bot = make_bot(FakeService(), FakeService(error=ApiError('«Связист» ответил HTTP 400')))
+
+    pressed = press(bot.day_checks.pick_button, OWNER, 'pick:lunda:2027-01')
+
+    assert (pressed.texts, pressed.markups) == calendar_reply(bot.day_checks.courts, ['lunda'])
+    assert pressed.markups == [None]  # один ответ, и это не календарь

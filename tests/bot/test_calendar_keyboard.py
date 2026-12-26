@@ -5,9 +5,12 @@ from tennis_booking.bot.calendar_keyboard import (
     DAY_BUTTON,
     MONTH_BUTTON,
     NOOP,
+    PICK_BUTTON,
     calendar_keyboard,
     parse_day_button,
     parse_month_button,
+    parse_pick_button,
+    pick_date_keyboard,
 )
 from tennis_booking.models import Venue
 
@@ -58,3 +61,12 @@ def test_buttons_are_parsed_back_and_fit_telegram():
     assert parse_day_button('day:any:2027-01-05') == (None, date(2027, 1, 5))
     assert parse_month_button('cal:lunda:2026-12:2027-01-31') == (Venue.LUNDA, date(2026, 12, 1), LAST)
     assert all(re.match(DAY_BUTTON, data) or re.match(MONTH_BUTTON, data) for data in datas)
+
+
+def test_pick_date_button_carries_the_club_and_the_month():
+    [[(text, data)]] = grid(pick_date_keyboard(Venue.SPARTAK, date(2027, 1, 1)))
+
+    assert (text, data) == ('Выбрать дату', 'pick:spartak:2027-01')
+    assert len(data.encode()) <= 64  # лимит callback_data
+    assert re.match(PICK_BUTTON, data)
+    assert parse_pick_button(data) == (Venue.SPARTAK, date(2027, 1, 1))

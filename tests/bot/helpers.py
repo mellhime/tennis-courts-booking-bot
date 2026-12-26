@@ -122,7 +122,7 @@ class Chat:
         self.chat_id = chat_id
         self.failures = failures
         self.texts: list[str] = []
-        self.markups: list[object] = []  # клавиатуры ответов на сообщение
+        self.markups: list[object] = []  # клавиатуры ответов, по одной на текст; None — без клавиатуры
         self.message = SimpleNamespace(reply_text=AsyncMock(side_effect=self._reply), reply_markup=None)
         self.chat = SimpleNamespace(id=chat_id, send_message=AsyncMock(side_effect=self._reply))
         self.bot = SimpleNamespace(send_message=AsyncMock(side_effect=self._send))
@@ -131,12 +131,12 @@ class Chat:
         self.texts.append(text)
         self.markups.append(reply_markup)
 
-    async def _send(self, chat_id: int, text: str) -> None:
+    async def _send(self, chat_id: int, text: str, reply_markup: object = None) -> None:
         assert chat_id == self.chat_id
         if self.failures:
             self.failures -= 1
             raise TimedOut()
-        self.texts.append(text)
+        await self._reply(text, reply_markup)
 
 
 def request(
@@ -162,18 +162,21 @@ def send(
 
 
 class Recipients:
-    """Бот для рассылки уведомления: `received` — кому ушло, `errors` — чем по очереди падает отправка в чат."""
+    """Бот для рассылки уведомления: `received` — кому ушло, `markups` — с какими клавиатурами, `errors` — чем по
+    очереди падает отправка в чат."""
 
     def __init__(self, errors: dict[int, list[Exception]] | None = None, venue: Venue = Venue.SPARTAK) -> None:
         self.errors = errors or {}
         self.received: list[int] = []
+        self.markups: list[object] = []
         bot = SimpleNamespace(send_message=self._send)
         self.context = SimpleNamespace(bot=bot, job=SimpleNamespace(data=venue))  # контекст задачи слежения за клубом
 
-    async def _send(self, chat_id: int, text: str) -> None:
+    async def _send(self, chat_id: int, text: str, reply_markup: object = None) -> None:
         if self.errors.get(chat_id):
             raise self.errors[chat_id].pop(0)
         self.received.append(chat_id)
+        self.markups.append(reply_markup)
 
 
 def run_job(job, failures: int = 0, data: object = None) -> list[str]:

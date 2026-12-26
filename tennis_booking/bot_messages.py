@@ -108,17 +108,13 @@ def format_month_open(result: MonthCheck) -> str:
     return (
         f'{VENUE_TITLES[Venue.SPARTAK]}: открылась запись на {result.month:%m.%Y}.\n'
         f'Первый найденный свободный слот: {day_title(slot.starts_at.date())} {slot.starts_at:%H:%M}, '
-        f'{slot.court.club.title}, {slot.court.title} — {slot.price}₽ ({slot.court.service.title})\n'
-        f'Все слоты на этот день: /courts {Venue.SPARTAK} {slot.starts_at:%Y-%m-%d}'
+        f'{slot.court.club.title}, {slot.court.title} — {slot.price}₽ ({slot.court.service.title})'
     )
 
 
 def format_lunda_open(month: date, last_day: date) -> str:
     """У Lunda открытый месяц — её `maxDate` в нём: запись открыта до этого дня."""
-    return (
-        f'{VENUE_TITLES[Venue.LUNDA]}: открылась запись на {month:%m.%Y} — до {last_day:%d.%m}.\n'
-        f'Выбери дату: /courts {Venue.LUNDA}'
-    )
+    return f'{VENUE_TITLES[Venue.LUNDA]}: открылась запись на {month:%m.%Y} — до {last_day:%d.%m}.'
 
 
 def day_title(day: date) -> str:
