@@ -64,7 +64,8 @@ uv run check-courts month 2027-01    # открыта ли запись на м�
 
 На сервере бот работает как сервис systemd: юнит — [deploy/courts-bot.service](deploy/courts-bot.service).
 
-Тесты и линтер: `uv run pytest`, `uv run ruff check`.
+Тесты и линтер: `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`. CI запускает их на каждый PR и
+пуш в `main`.
 
 ## Лицензия
 
