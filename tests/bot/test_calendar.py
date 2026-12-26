@@ -1,6 +1,7 @@
 import asyncio
 from datetime import date
 
+import pytest
 from telegram.error import BadRequest
 
 from tennis_booking.bot.calendar_keyboard import calendar_keyboard
@@ -38,13 +39,22 @@ def test_calendar_of_one_club_uses_its_last_day(make_bot):
     assert markups == [calendar_keyboard(Venue.LUNDA, TODAY, TODAY, date(2026, 12, 31))]
 
 
-def test_calendar_says_when_the_last_day_is_unknown(make_bot):
-    lunda = FakeService(error=ApiError('«Связист» ответил HTTP 400'))
+@pytest.mark.parametrize(
+    ('error', 'logged'),
+    [
+        (ApiError('«Связист» ответил HTTP 400'), 'ApiError: «Связист» ответил HTTP 400'),
+        (TimeoutError(), 'TimeoutError: '),
+    ],
+)
+def test_calendar_says_when_the_last_day_is_unknown(make_bot, caplog, error, logged):
+    lunda = FakeService(error=error)
 
     texts, markups = calendar_reply(make_bot(FakeService(), lunda).day_checks.courts, [])
 
-    assert texts == ['Не удалось узнать, до какого дня открыта запись: «Связист» ответил HTTP 400\nПопробуй позже.']
+    assert texts == ['Не удалось узнать, до какого дня открыта запись. Попробуй позже.']
     assert markups == [None]
+    [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
+    assert warning.getMessage() == f'/courts any: календарь без последнего дня записи: {logged}'
 
 
 def test_month_button_redraws_the_same_message(make_bot):

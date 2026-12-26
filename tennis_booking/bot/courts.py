@@ -16,7 +16,7 @@ from tennis_booking.bot.calendar_keyboard import calendar_keyboard, parse_day_bu
 from tennis_booking.bot.menu import CLUB_BUTTONS
 from tennis_booking.bot_messages import (
     FAILED,
-    INTERNAL_ERROR,
+    LAST_DAY_UNKNOWN,
     VenueDay,
     calendar_title,
     day_title,
@@ -110,8 +110,10 @@ class DayChecks:
         try:
             last_days = await asyncio.gather(*(asyncio.to_thread(self.sources[v][0].last_day) for v in venues))
         except (ApiError, OSError) as error:
-            log.warning('/courts %s: календарь без последнего дня записи: %s', venue or 'any', error)
-            await message.reply_text(f'Не удалось узнать, до какого дня открыта запись: {error}\nПопробуй позже.')
+            log.warning(
+                '/courts %s: календарь без последнего дня записи: %s: %s', venue or 'any', type(error).__name__, error
+            )
+            await message.reply_text(LAST_DAY_UNKNOWN)
             return
         log.info('/courts %s: календарь до %s', venue or 'any', max(last_days))
         today = self.now().date()
@@ -197,7 +199,8 @@ class DayChecks:
             await bot.send_message(check.chat_id, text)
 
     async def _venue_day(self, venue: Venue, day: date) -> VenueDay | DayPassed:
-        """Слоты площадки; любой её сбой — в её разделе, чтобы остальные площадки всё равно ответили.
+        """Слоты площадки; любой её сбой — в её разделе, чтобы остальные площадки всё равно ответили,
+        а подробности — в логе.
 
         DayPassed — день прошёл, пока проверка ждала очереди: это ответ на весь день, а не раздел площадки. Он
         возвращается, а не бросается: иначе gather бросил бы его сразу, а остальные площадки остались бы в очереди.
@@ -208,15 +211,16 @@ class DayChecks:
         try:
             slots = await api.call(source.slots_on, day)
         except (ApiError, OSError) as error:
-            log.warning('/courts %s %s: ошибка за %.0f с: %s', venue, day, time.monotonic() - started, error)
-            return VenueDay(venue, [], error=str(error) or type(error).__name__)
+            elapsed = time.monotonic() - started
+            log.warning('/courts %s %s: ошибка за %.0f с: %s: %s', venue, day, elapsed, type(error).__name__, error)
+            return VenueDay(venue, [], failed=True)
         except NotOpenYet as closed:
             log.info('/courts %s %s: %s', venue, day, closed)
             return VenueDay(venue, [], closed_after=closed.last_day)
         except DayPassed as passed:
             return passed
-        except Exception:  # детали — в логе, пользователю они ничего не скажут
+        except Exception:
             log.error('/courts %s %s: необработанная ошибка', venue, day, exc_info=True)
-            return VenueDay(venue, [], error=INTERNAL_ERROR)
+            return VenueDay(venue, [], failed=True)
         log.info('/courts %s %s: %d слотов за %.0f с', venue, day, len(slots), time.monotonic() - started)
         return VenueDay(venue, slots)

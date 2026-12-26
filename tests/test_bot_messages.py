@@ -3,11 +3,13 @@ from datetime import date, datetime
 import pytest
 
 from tennis_booking.bot_messages import (
+    ERROR_DETAIL_LIMIT,
     TELEGRAM_LIMIT,
     USERS_PER_PAGE,
     ClubWatch,
     VenueDay,
     WatchAttempt,
+    error_details,
     format_day,
     format_lunda_open,
     format_month_open,
@@ -17,6 +19,7 @@ from tennis_booking.bot_messages import (
     split_message,
 )
 from tennis_booking.models import Club, MonthCheck, Venue
+from tennis_booking.sources import ApiError
 from tennis_booking.storage import User, UserStatus
 from tests.bot.helpers import DAY, HARD, JANUARY, STADIUM, slot
 
@@ -101,14 +104,14 @@ def test_format_day_says_after_which_day_booking_is_not_open():
 
 
 def test_format_day_shows_the_venue_that_failed_next_to_the_other():
-    venues = [VenueDay(Venue.SPARTAK, []), VenueDay(Venue.LUNDA, [], error='«Связист» ответил HTTP 400')]
+    venues = [VenueDay(Venue.SPARTAK, []), VenueDay(Venue.LUNDA, [], failed=True)]
 
     assert format_day(DAY, venues) == (
         '12.12 (сб)\n'
         '\n'
         'Спартак: свободных кортов нет — всё занято или запись ещё не открыта.\n'
         '\n'
-        'Связист: не удалось получить расписание («Связист» ответил HTTP 400), попробуй позже.'
+        'Связист: не удалось получить расписание, попробуй позже.'
     )
 
 
@@ -166,13 +169,34 @@ CHECKED = datetime(2026, 12, 20, 10, 3)
     ],
 )
 def test_format_status_line_of_a_club(club, line):
-    assert format_status(JANUARY, [club]) == f'Запись на 01.2027:\n{line}'
+    assert format_status(JANUARY, [club], details=True) == f'Запись на 01.2027:\n{line}'
+
+
+def test_format_status_without_details_only_says_that_the_check_failed():
+    club = ClubWatch(Venue.SPARTAK, None, False, WatchAttempt(CHECKED, JANUARY, '1C: Сервер временно не доступен'))
+
+    assert format_status(JANUARY, [club], details=False) == (
+        'Запись на 01.2027:\nСпартак: проверяю раз в час, последняя проверка 20.12 10:03 не удалась.'
+    )
+
+
+@pytest.mark.parametrize(
+    ('error', 'details'),
+    [
+        (ApiError('«Связист» ответил HTTP 502'), '«Связист» ответил HTTP 502'),
+        (TimeoutError(), 'TimeoutError'),  # без текста
+        (ApiError('я' * ERROR_DETAIL_LIMIT), 'я' * ERROR_DETAIL_LIMIT),
+        (ApiError('я' * (ERROR_DETAIL_LIMIT + 1)), 'я' * ERROR_DETAIL_LIMIT + '…'),
+    ],
+)
+def test_error_details(error, details):
+    assert error_details(error) == details
 
 
 def test_format_status_has_a_line_per_club():
     clubs = [ClubWatch(Venue.SPARTAK, NOTICED, False, None), ClubWatch(Venue.LUNDA, None, False, None)]
 
-    assert format_status(JANUARY, clubs) == (
+    assert format_status(JANUARY, clubs, details=False) == (
         'Запись на 01.2027:\nСпартак: открыта — заметил 21.12 14:05.\nСвязист: проверяю раз в час, результата ещё нет.'
     )
 

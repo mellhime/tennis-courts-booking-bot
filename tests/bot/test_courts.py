@@ -4,12 +4,15 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from telegram.error import Forbidden, TimedOut
 
-from tennis_booking.bot_messages import FAILED, INTERNAL_ERROR, VenueDay, format_day
+from tennis_booking.bot_messages import FAILED, VenueDay, format_day
 from tennis_booking.models import Venue
 from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
+from tennis_booking.sources.lunda.api import LundaApi
+from tennis_booking.sources.lunda.source import LundaSource
 from tennis_booking.storage import UserStatus
 from tests.bot.helpers import (
     DAY,
@@ -27,6 +30,9 @@ from tests.bot.helpers import (
     send,
     slot,
 )
+from tests.sources.lunda.samples import SETTINGS
+
+SPARTAK_FAILED = 'Спартак: не удалось получить расписание, попробуй позже.'
 
 
 def test_courts_replies_with_free_slots_of_every_club(make_bot, storage, caplog):
@@ -71,18 +77,27 @@ def test_courts_explains_bad_date_without_calling_api(make_bot, storage):
     assert storage.pending() == []
 
 
-def test_courts_reports_api_error_of_one_club_next_to_the_other(make_bot, storage, caplog):
-    service = FakeService(error=ApiError('1C: Сервер временно не доступен'))
+@pytest.mark.parametrize(
+    ('error', 'logged'),
+    [
+        (ApiError('1C: Сервер временно не доступен'), 'ApiError: 1C: Сервер временно не доступен'),
+        (TimeoutError(), 'TimeoutError: '),  # без текста
+    ],
+)
+def test_courts_reports_api_error_of_one_club_next_to_the_other(make_bot, storage, caplog, error, logged):
+    service = FakeService(error=error)
     lunda = FakeService(slots=[slot(STADIUM, 'Крытые парные корты', 8)])
 
     replies = send(make_bot(service, lunda).day_checks.courts, OWNER, ['2026-12-12'])
 
     assert replies[-1] == format_day(
-        DAY, [VenueDay(Venue.SPARTAK, [], error='1C: Сервер временно не доступен'), VenueDay(Venue.LUNDA, lunda.slots)]
+        DAY, [VenueDay(Venue.SPARTAK, [], failed=True), VenueDay(Venue.LUNDA, lunda.slots)]
     )
+    assert SPARTAK_FAILED in replies[-1].split('\n\n')
     assert storage.pending() == []
     [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
-    assert 'Сервер временно не доступен' in warning.getMessage()
+    assert warning.getMessage().startswith('/courts spartak 2026-12-12: ошибка за ')
+    assert warning.getMessage().endswith(f' с: {logged}')
 
 
 def test_courts_says_until_when_a_club_is_open(make_bot):
@@ -132,17 +147,46 @@ def test_unexpected_error_of_one_club_is_shown_next_to_the_other(make_bot, stora
     replies = send(bot.day_checks.courts, OWNER, ['2026-12-12'])
 
     assert replies[-1] == format_day(
-        DAY, [VenueDay(Venue.SPARTAK, [], error=INTERNAL_ERROR), VenueDay(Venue.LUNDA, lunda.slots)]
+        DAY, [VenueDay(Venue.SPARTAK, [], failed=True), VenueDay(Venue.LUNDA, lunda.slots)]
     )
+    assert SPARTAK_FAILED in replies[-1].split('\n\n')
     assert storage.pending() == []
     [record] = caplog.records
     assert record.levelname == 'ERROR' and str(record.exc_info[1]) == 'сломалось внутри'
 
 
-def test_api_error_without_text_is_named_by_its_type(make_bot):
-    replies = send(make_bot(FakeService(error=TimeoutError())).day_checks.courts, OWNER, ['spartak', '2026-12-12'])
+FOREIGN_CLUB = '00000000-0000-4000-8000-000000000002'
+FOREIGN_SLOTS = {'result': {'clubSlots': [{'club': {'uid': FOREIGN_CLUB}, 'slotGroups': []}]}}
 
-    assert replies[-1] == format_day(DAY, [VenueDay(Venue.SPARTAK, [], error='TimeoutError')])
+
+@pytest.mark.parametrize(
+    ('responses', 'logged'),
+    [
+        ({'available-dates': httpx.Response(200, content=b'secret-body \xff')}, ['UnicodeDecodeError', 'secret-body']),
+        (
+            {
+                'available-dates': httpx.Response(200, json={'result': {'maxDate': '2026-12-31'}}),
+                'available-slots': httpx.Response(200, json=FOREIGN_SLOTS),
+            },
+            [FOREIGN_CLUB, SETTINGS.club_id],
+        ),
+    ],
+)
+@pytest.mark.parametrize('chat_id', [OWNER, USER])
+def test_untrusted_lunda_response_is_only_in_the_log(make_bot, storage, caplog, responses, logged, chat_id):
+    storage.add_user(USER, 'Аня', NOW)
+    transport = httpx.MockTransport(lambda request: responses[request.url.path.rsplit('/', 1)[-1]])
+    lunda = LundaSource(LundaApi(SETTINGS, request_delay=0, transport=transport), now=lambda: NOW)
+
+    replies = send(make_bot(lunda=lunda).day_checks.courts, chat_id, ['lunda', '2026-12-12'])
+
+    assert replies == [
+        'Проверяю 12.12 (сб), это до полуминуты…',
+        '12.12 (сб)\n\nСвязист: не удалось получить расписание, попробуй позже.',
+    ]
+    [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
+    assert 'ApiError: ' in warning.getMessage()
+    assert all(detail in warning.getMessage() for detail in logged)
 
 
 def test_telegram_timeout_on_intro_is_answered_and_not_pending(make_bot, storage):
