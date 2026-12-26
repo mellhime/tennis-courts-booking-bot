@@ -1,0 +1,259 @@
+{
+  "isError": false,
+  "Message": "",
+  "SLIDER": {
+    "LIST": "\t<table class=\"no-border_res\">\r\n\t<tr data-row>\r\n\t<td>07:00</td>\r\n\t<td data-date='02-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='03-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='04-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;07:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;07:00&quot;,&quot;date_time&quot;:&quot;2027-01-04 07:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799035200,&quot;end&quot;:1799038800}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t07:00-08:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">3100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='05-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;07:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;07:00&quot;,&quot;date_time&quot;:&quot;2027-01-05 07:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799121600,&quot;end&quot;:1799125200}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t07:00-08:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">3100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='06-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;07:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;07:00&quot;,&quot;date_time&quot;:&quot;2027-01-06 07:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799208000,&quot;end&quot;:1799211600}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t07:00-08:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">3100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='07-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;07:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;07:00&quot;,&quot;date_time&quot;:&quot;2027-01-07 07:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799294400,&quot;end&quot;:1799298000}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t07:00-08:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">3100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='08-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;07:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;07:00&quot;,&quot;date_time&quot;:&quot;2027-01-08 07:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799380800,&quot;end&quot;:1799384400}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t07:00-08:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">3100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td>07:00</td>\r\n\t</tr>\r\n\t<tr data-row>\r\n\t<td>08:00</td>\r\n\t<td data-date='02-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='03-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='04-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;08:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;08:00&quot;,&quot;date_time&quot;:&quot;2027-01-04 08:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799038800,&quot;end&quot;:1799042400}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t08:00-09:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='05-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;08:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;08:00&quot;,&quot;date_time&quot;:&quot;2027-01-05 08:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799125200,&quot;end&quot;:1799128800}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t08:00-09:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='06-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;08:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;08:00&quot;,&quot;date_time&quot;:&quot;2027-01-06 08:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799211600,&quot;end&quot;:1799215200}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t08:00-09:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='07-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;08:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;08:00&quot;,&quot;date_time&quot;:&quot;2027-01-07 08:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799298000,&quot;end&quot;:1799301600}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t08:00-09:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='08-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;08:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;08:00&quot;,&quot;date_time&quot;:&quot;2027-01-08 08:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799384400,&quot;end&quot;:1799388000}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t08:00-09:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4100 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td>08:00</td>\r\n\t</tr>\r\n\t<tr data-row>\r\n\t<td>19:00</td>\r\n\t<td data-date='02-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='03-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='04-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;19:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;19:00&quot;,&quot;date_time&quot;:&quot;2027-01-04 19:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799078400,&quot;end&quot;:1799082000}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t19:00-20:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='05-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='06-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;19:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;19:00&quot;,&quot;date_time&quot;:&quot;2027-01-06 19:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799251200,&quot;end&quot;:1799254800}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t19:00-20:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='07-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='08-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;19:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;19:00&quot;,&quot;date_time&quot;:&quot;2027-01-08 19:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799424000,&quot;end&quot;:1799427600}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t19:00-20:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td>19:00</td>\r\n\t</tr>\r\n\t<tr data-row>\r\n\t<td>20:00</td>\r\n\t<td data-date='02-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='03-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='04-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;20:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;20:00&quot;,&quot;date_time&quot;:&quot;2027-01-04 20:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799082000,&quot;end&quot;:1799085600}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t20:00-21:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='05-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='06-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='07-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='08-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;20:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;20:00&quot;,&quot;date_time&quot;:&quot;2027-01-08 20:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799427600,&quot;end&quot;:1799431200}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t20:00-21:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td>20:00</td>\r\n\t</tr>\r\n\t<tr data-row>\r\n\t<td>21:00</td>\r\n\t<td data-date='02-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='03-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='04-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;21:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;21:00&quot;,&quot;date_time&quot;:&quot;2027-01-04 21:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799085600,&quot;end&quot;:1799089200}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t21:00-22:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='05-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='06-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;21:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;21:00&quot;,&quot;date_time&quot;:&quot;2027-01-06 21:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799258400,&quot;end&quot;:1799262000}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t21:00-22:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='07-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='08-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;21:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;21:00&quot;,&quot;date_time&quot;:&quot;2027-01-08 21:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799431200,&quot;end&quot;:1799434800}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t21:00-22:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">5500 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td>21:00</td>\r\n\t</tr>\r\n\t<tr data-row>\r\n\t<td>22:00</td>\r\n\t<td data-date='02-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='03-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='04-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;22:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;22:00&quot;,&quot;date_time&quot;:&quot;2027-01-04 22:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799089200,&quot;end&quot;:1799092800}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t22:00-23:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4300 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='05-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='06-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;22:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;22:00&quot;,&quot;date_time&quot;:&quot;2027-01-06 22:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799262000,&quot;end&quot;:1799265600}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t22:00-23:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4300 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td data-date='07-01-27'\r\n\t>\r\n\t<ul>\r\n\t</ul>\r\n\t</td>\r\n\t<td data-date='08-01-27'\r\n\t>\r\n\t<ul>\r\n\t<li\r\n\tdata-option-filter=\"{&quot;time&quot;:&quot;22:00&quot;,&quot;seance_length&quot;:60,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null}\">\r\n\t<a href=\"javascript:void(0)\" data-options=\"{&quot;club_id&quot;:&quot;53f148cf-9f36-11ea-bbca-0050568bac88&quot;,&quot;room_id&quot;:&quot;54c38bd0-9f55-11ea-bbca-0050568bac88&quot;,&quot;rental_id&quot;:null,&quot;service_id&quot;:&quot;6b9ec62e-c223-11eb-bbe3-005056830fce&quot;,&quot;time&quot;:&quot;22:00&quot;,&quot;date_time&quot;:&quot;2027-01-08 22:00&quot;,&quot;seance_length&quot;:60,&quot;date&quot;:{&quot;start&quot;:1799434800,&quot;end&quot;:1799438400}}\"\r\n\t   data-timetable-item-rent>\r\n\t\r\n\t<div class=\"time-sched\">\r\n\t<div class=\"tm-s\">\r\n\t22:00-23:00\t</div>\r\n\t<div class=\"place-table_res price-tb_res\">4300 <i class='cur-other'>₽</i></div>\r\n\t<div class=\"tm-d\">60 мин</div>\r\n\t</div>\r\n\r\n\t</a>\r\n</li>\t</ul>\r\n\t</td>\r\n\t<td>22:00</td>\r\n\t</tr>\r\n\t</table>\r\n\t"
+  },
+  "_debug": {
+    "rental_times": [
+      {
+        "data_send": {
+          "start_date": "2027-01-02 00:00",
+          "end_date": "2027-01-09 23:59",
+          "club_id": "53f148cf-9f36-11ea-bbca-0050568bac88",
+          "service_id": "6b9ec62e-c223-11eb-bbe3-005056830fce",
+          "room_id": "54c38bd0-9f55-11ea-bbca-0050568bac88"
+        },
+        "data_resp": {
+          "result": true,
+          "data": [
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2027-01-04 07:00",
+              "rental_id": null,
+              "price": 3100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "08:00",
+              "seance_length": 60,
+              "date_time": "2027-01-04 08:00",
+              "rental_id": null,
+              "price": 4100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "19:00",
+              "seance_length": 60,
+              "date_time": "2027-01-04 19:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "20:00",
+              "seance_length": 60,
+              "date_time": "2027-01-04 20:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "21:00",
+              "seance_length": 60,
+              "date_time": "2027-01-04 21:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2027-01-04 22:00",
+              "rental_id": null,
+              "price": 4300,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2027-01-05 07:00",
+              "rental_id": null,
+              "price": 3100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "08:00",
+              "seance_length": 60,
+              "date_time": "2027-01-05 08:00",
+              "rental_id": null,
+              "price": 4100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2027-01-06 07:00",
+              "rental_id": null,
+              "price": 3100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "08:00",
+              "seance_length": 60,
+              "date_time": "2027-01-06 08:00",
+              "rental_id": null,
+              "price": 4100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "19:00",
+              "seance_length": 60,
+              "date_time": "2027-01-06 19:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "21:00",
+              "seance_length": 60,
+              "date_time": "2027-01-06 21:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2027-01-06 22:00",
+              "rental_id": null,
+              "price": 4300,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2027-01-07 07:00",
+              "rental_id": null,
+              "price": 3100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "08:00",
+              "seance_length": 60,
+              "date_time": "2027-01-07 08:00",
+              "rental_id": null,
+              "price": 4100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2027-01-08 07:00",
+              "rental_id": null,
+              "price": 3100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "08:00",
+              "seance_length": 60,
+              "date_time": "2027-01-08 08:00",
+              "rental_id": null,
+              "price": 4100,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "19:00",
+              "seance_length": 60,
+              "date_time": "2027-01-08 19:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "20:00",
+              "seance_length": 60,
+              "date_time": "2027-01-08 20:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "21:00",
+              "seance_length": 60,
+              "date_time": "2027-01-08 21:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2027-01-08 22:00",
+              "rental_id": null,
+              "price": 4300,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "07:00",
+              "seance_length": 60,
+              "date_time": "2027-01-09 07:00",
+              "rental_id": null,
+              "price": 3900,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "08:00",
+              "seance_length": 60,
+              "date_time": "2027-01-09 08:00",
+              "rental_id": null,
+              "price": 3900,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "20:00",
+              "seance_length": 60,
+              "date_time": "2027-01-09 20:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "21:00",
+              "seance_length": 60,
+              "date_time": "2027-01-09 21:00",
+              "rental_id": null,
+              "price": 5500,
+              "service_title": null,
+              "is_busy": false
+            },
+            {
+              "time": "22:00",
+              "seance_length": 60,
+              "date_time": "2027-01-09 22:00",
+              "rental_id": null,
+              "price": 3400,
+              "service_title": null,
+              "is_busy": false
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
