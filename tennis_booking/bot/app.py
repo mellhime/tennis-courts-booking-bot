@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import httpx
 from telegram import Update
+from telegram.error import BadRequest, NetworkError
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
@@ -111,8 +112,17 @@ class CourtsBot:
         return app
 
     async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Необработанное исключение в обработчике: в лог с трейсбеком, пользователю — что запрос не выполнен."""
-        log.error('Необработанная ошибка в обработчике', exc_info=context.error)
+        """Необработанное исключение: в лог с трейсбеком, пользователю — что запрос не выполнен.
+
+        Временный сбой Telegram при получении обновлений — одна строка WARNING: PTB повторяет запрос сам. У такой
+        ошибки нет ни update, ни задачи; BadRequest — подкласс NetworkError, но не временный сбой.
+        """
+        error = context.error
+        polling = update is None and context.job is None
+        if polling and isinstance(error, NetworkError) and not isinstance(error, BadRequest):
+            log.warning('Telegram не ответил на получение обновлений, библиотека повторит: %s', error)
+            return
+        log.error('Необработанная ошибка в обработчике', exc_info=error)
         message = getattr(update, 'effective_message', None)
         if message:
             await message.reply_text(FAILED)

@@ -7,7 +7,7 @@ import pytest
 from telegram import Bot, CallbackQuery, Message, MessageEntity, Update
 from telegram import Chat as TelegramChat
 from telegram import User as TelegramUser
-from telegram.error import NetworkError
+from telegram.error import BadRequest, Conflict, NetworkError, TelegramError
 
 from tennis_booking.bot.app import CONNECT_RETRIES, telegram_request
 from tennis_booking.bot.watch import WATCH_INTERVAL
@@ -46,11 +46,35 @@ def test_api_is_called_by_one_check_at_a_time(make_bot, storage):
     assert service.max_active == 1
 
 
-def test_job_error_without_update_is_only_logged(make_bot, caplog):
-    asyncio.run(make_bot().on_error(None, SimpleNamespace(error=RuntimeError('упало в задаче'))))  # у задачи нет update
+@pytest.mark.parametrize('failure', [RuntimeError('упало в задаче'), NetworkError('Bad Gateway')])
+def test_job_error_without_update_is_only_logged(make_bot, caplog, failure):
+    context = SimpleNamespace(error=failure, job=SimpleNamespace(data=Venue.SPARTAK))
+
+    asyncio.run(make_bot().on_error(None, context))  # у задачи нет update
 
     [record] = caplog.records
-    assert record.levelname == 'ERROR'
+    assert record.levelname == 'ERROR' and record.exc_info[1] is failure
+
+
+def fail_polling(bot, error: TelegramError) -> None:
+    """Ошибка получения обновлений: PTB передаёт её обработчику ошибок без update и без задачи."""
+    asyncio.run(bot.application('1:test').process_error(update=None, error=error))
+
+
+def test_temporary_polling_error_is_one_warning_without_traceback(make_bot, caplog):
+    fail_polling(make_bot(), NetworkError('Bad Gateway'))
+
+    [record] = caplog.records
+    assert record.levelname == 'WARNING' and record.exc_info is None
+    assert record.getMessage() == 'Telegram не ответил на получение обновлений, библиотека повторит: Bad Gateway'
+
+
+@pytest.mark.parametrize('failure', [BadRequest('Bad Request'), Conflict('второй экземпляр бота')])
+def test_permanent_polling_error_is_logged_with_traceback(make_bot, caplog, failure):
+    fail_polling(make_bot(), failure)
+
+    [record] = caplog.records
+    assert record.levelname == 'ERROR' and record.exc_info[1] is failure
 
 
 def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make_bot):
