@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-26
+
+Выбор даты прямо из уведомления, «Связист» вместо Lunda и понятные сообщения об ошибках.
+
 ### Добавлено
 
 - Кнопка «Выбрать дату» под уведомлением об открытии записи: присылает календарь клуба на месяце из уведомления.
@@ -13,8 +17,8 @@
 
 ### Изменено
 
-- Соль подписи запросов Lunda и ID клуба задаются в `.env`: `LUNDA_SALT` и `LUNDA_CLUB_ID`. Без них бот
-  не запускается.
+- Соль подписи запросов Lunda и ID клуба задаются в `.env`: `LUNDA_SALT` и `LUNDA_CLUB_ID`. Без них
+  не запускаются бот и `check-courts day`.
 - Временный сбой Telegram при получении обновлений — одна строка WARNING в логе, без трейсбека.
 - Второй клуб в сообщениях, ошибках и кнопках бота называется «Связист», а не Lunda. Кнопка «Lunda» в уже полученной
   клавиатуре работает, новая приходит с ответом на `/start` и `/help`. Команда прежняя — `/courts lunda`.
@@ -72,6 +76,7 @@
 - CLI `check-courts` для ручной проверки: `day ГГГГ-ММ-ДД` и `month ГГГГ-ММ`.
 - Юнит systemd для запуска на сервере (`deploy/courts-bot.service`).
 
-[Unreleased]: https://github.com/mellhime/tennis-courts-booking-bot/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mellhime/tennis-courts-booking-bot/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mellhime/tennis-courts-booking-bot/releases/tag/v0.3.0
 [0.2.0]: https://github.com/mellhime/tennis-courts-booking-bot/releases/tag/v0.2.0
 [0.1.0]: https://github.com/mellhime/tennis-courts-booking-bot/releases/tag/v0.1.0
