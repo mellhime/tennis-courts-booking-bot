@@ -12,7 +12,8 @@ ENV_FILE = PROJECT_DIR / '.env'
 DB_FILE = PROJECT_DIR / 'courts-bot.sqlite3'  # состояние бота; в .gitignore — там бывают Telegram ID
 LOG_FORMAT = '%(asctime)s %(levelname)s %(name)s: %(message)s'
 QUIET_LOGGERS = ('httpx', 'httpcore', 'apscheduler')  # на INFO — каждый опрос Telegram и запуск задачи: шум
-SECRET_VARIABLES = ('TG_TOKEN', 'API_KEY', 'LUNDA_SALT')  # их значения маскируются во всех строках лога
+# Их значения заменяет на *** mask_secrets: во всех строках лога и в причине сбоя, которую видит владелец
+SECRET_VARIABLES = ('TG_TOKEN', 'API_KEY', 'LUNDA_SALT')
 
 
 @dataclass(frozen=True)
@@ -38,27 +39,29 @@ def load_env_file() -> None:
     load_dotenv(ENV_FILE)
 
 
+def mask_secrets(text: str) -> str:
+    """Текст, где значения SECRET_VARIABLES заменены на ***. Значения берутся из окружения при каждом вызове: при
+    импорте модуля .env ещё не загружен."""
+    for name in SECRET_VARIABLES:
+        if secret := os.environ.get(name):
+            text = text.replace(secret, '***')
+    return text
+
+
 class RedactingFormatter(logging.Formatter):
-    """Заменяет секреты на *** в готовой строке — вместе с трейсбеками и сообщениями сторонних библиотек.
+    """Маскирует секреты в готовой строке — вместе с трейсбеками и сообщениями сторонних библиотек.
 
     python-telegram-bot на DEBUG пишет URL API с токеном бота, поэтому маскировать надо всё, а не отдельные логгеры.
     """
 
-    def __init__(self, secrets: list[str]) -> None:
-        super().__init__(LOG_FORMAT)
-        self.secrets = [secret for secret in secrets if secret]
-
     def format(self, record: logging.LogRecord) -> str:
-        text = super().format(record)
-        for secret in self.secrets:
-            text = text.replace(secret, '***')
-        return text
+        return mask_secrets(super().format(record))
 
 
 def configure_logging() -> None:
     """Логи — в stderr (на VPS их собирает journald). Уровень — из LOG_LEVEL, по умолчанию INFO; вызывать после .env."""
     handler = logging.StreamHandler()
-    handler.setFormatter(RedactingFormatter([os.environ.get(name, '') for name in SECRET_VARIABLES]))
+    handler.setFormatter(RedactingFormatter(LOG_FORMAT))
     logging.basicConfig(level=os.environ.get('LOG_LEVEL', 'INFO').upper(), handlers=[handler])
     for name in QUIET_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)

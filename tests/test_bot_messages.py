@@ -10,6 +10,8 @@ from tennis_booking.bot_messages import (
     VenueDay,
     WatchAttempt,
     error_details,
+    format_checks_failing,
+    format_checks_recovered,
     format_day,
     format_lunda_open,
     format_month_open,
@@ -188,6 +190,36 @@ def test_format_status_without_details_only_says_that_the_check_failed():
 )
 def test_error_details(error, details):
     assert error_details(error) == details
+
+
+FAKE_KEY = 'fake-key-0123456789'
+
+
+@pytest.mark.parametrize('name', ['TG_TOKEN', 'API_KEY', 'LUNDA_SALT'])
+def test_error_details_mask_secrets(monkeypatch, name):
+    monkeypatch.setenv(name, FAKE_KEY)
+
+    assert error_details(ApiError(f'ключ {FAKE_KEY} не подошёл')) == 'ключ *** не подошёл'
+
+
+@pytest.mark.parametrize('visible', range(1, len(FAKE_KEY)))  # сколько символов ключа влезло бы до обрезки
+def test_error_details_mask_a_secret_on_the_cut(monkeypatch, visible):
+    monkeypatch.setenv('API_KEY', FAKE_KEY)
+    start = 'я' * (ERROR_DETAIL_LIMIT - visible)
+
+    details = error_details(ApiError(f'{start}{FAKE_KEY}{"ю" * 50}'))
+
+    assert details == f'{start}***{"ю" * 50}'[:ERROR_DETAIL_LIMIT] + '…'
+
+
+@pytest.mark.parametrize(('venue', 'title'), [(Venue.SPARTAK, 'Спартак'), (Venue.LUNDA, 'Связист')])
+def test_format_checks_failing_and_recovered(venue, title):
+    assert format_checks_failing(venue, CHECKED, 3, '1C: Сервер временно не доступен') == (
+        f'{title}: проверка записи не проходит с 20.12 10:03, сбоев подряд: 3.\n'
+        'Последняя ошибка: 1C: Сервер временно не доступен\n'
+        'Подробнее — /status'
+    )
+    assert format_checks_recovered(venue) == f'{title}: проверка записи снова проходит.'
 
 
 def test_format_status_has_a_line_per_club():

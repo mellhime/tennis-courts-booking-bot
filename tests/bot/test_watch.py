@@ -4,8 +4,16 @@ from datetime import date
 import pytest
 from telegram.error import Forbidden, TimedOut
 
-from tennis_booking.bot.watch import month_to_watch
-from tennis_booking.bot_messages import ClubWatch, WatchAttempt, format_lunda_open, format_month_open, format_status
+from tennis_booking.bot.watch import WATCH_INTERVAL, month_to_watch
+from tennis_booking.bot_messages import (
+    ClubWatch,
+    WatchAttempt,
+    format_checks_failing,
+    format_checks_recovered,
+    format_lunda_open,
+    format_month_open,
+    format_status,
+)
 from tennis_booking.models import MonthCheck, Venue
 from tennis_booking.sources import ApiError
 from tennis_booking.storage import UserStatus
@@ -16,6 +24,7 @@ from tests.bot.helpers import (
     OWNER,
     USER,
     WATCH_DAY,
+    Chat,
     FakeService,
     Recipients,
     add_users,
@@ -240,3 +249,141 @@ def test_notification_has_a_button_to_pick_a_date_of_its_club_and_month(make_bot
     for markup in recipients.markups:
         [[button]] = markup.inline_keyboard
         assert (button.text, button.callback_data) == ('Выбрать дату', data)
+
+
+DOWN = ApiError('1C: Сервер временно не доступен')
+
+
+def hourly_check(bot, clock, venue=Venue.SPARTAK, failures=0) -> list[str]:
+    """Проверка клуба и час до следующей; тексты владельцу. `clock` — сервис, по времени которого живёт бот."""
+    texts = run_job(bot.watch.watch_next_month, failures=failures, data=venue)
+    clock.current += WATCH_INTERVAL
+    return texts
+
+
+def failing(count: int, venue=Venue.SPARTAK, since=WATCH_DAY, error: str = str(DOWN)) -> list[str]:
+    return [format_checks_failing(venue, since, count, error)]
+
+
+def test_owner_is_told_once_after_three_failed_checks_in_a_row(make_bot, storage):
+    storage.add_user(USER, 'Аня', NOW)  # Chat в run_job принимает сообщения только владельцу
+    service = FakeService(now=WATCH_DAY, error=DOWN)
+    bot = make_bot(service)
+
+    assert [hourly_check(bot, service) for _ in range(5)] == [[], [], failing(3), [], []]
+
+
+def test_owner_is_told_once_when_checks_pass_again(make_bot):
+    service = FakeService(now=WATCH_DAY, error=DOWN)
+    bot = make_bot(service)
+    for _ in range(3):
+        hourly_check(bot, service)
+
+    service.error = None
+
+    recovered = [format_checks_recovered(Venue.SPARTAK)]
+    assert [hourly_check(bot, service) for _ in range(2)] == [recovered, []]
+
+
+def test_success_without_a_report_is_silent_and_resets_the_count(make_bot):
+    service = FakeService(now=WATCH_DAY, error=DOWN)
+    bot = make_bot(service)
+    hourly_check(bot, service)
+    hourly_check(bot, service)
+
+    service.error = None
+    assert hourly_check(bot, service) == []
+
+    service.error = DOWN
+    since = WATCH_DAY + 3 * WATCH_INTERVAL
+    assert [hourly_check(bot, service) for _ in range(3)] == [[], [], failing(3, since=since)]
+
+
+@pytest.mark.parametrize('failures', [0, 1])  # 1 — сообщение о восстановлении не ушло
+def test_recovery_with_an_open_month_still_sends_the_notification(make_bot, failures):
+    service = FakeService(now=WATCH_DAY, error=DOWN, first_slot=JANUARY_SLOT)
+    bot = make_bot(service)
+    for _ in range(3):
+        hourly_check(bot, service)
+
+    service.error = None
+    texts = hourly_check(bot, service, failures=failures)
+
+    opened = format_month_open(MonthCheck(month=JANUARY, first_slot=JANUARY_SLOT))
+    assert texts == [format_checks_recovered(Venue.SPARTAK), opened][failures:]
+
+
+def test_unsent_report_is_retried_on_the_next_failed_check(make_bot, caplog):
+    service = FakeService(now=WATCH_DAY, error=DOWN)
+    bot = make_bot(service)
+    hourly_check(bot, service)
+    hourly_check(bot, service)
+
+    assert hourly_check(bot, service, failures=1) == []
+    assert caplog.records[-1].levelname == 'WARNING'
+    assert caplog.records[-1].getMessage() == 'Сообщение владельцу о проверках spartak не ушло: Timed out'
+    assert [hourly_check(bot, service) for _ in range(2)] == [failing(4), []]
+
+
+def test_unsent_report_is_not_followed_by_a_recovery_message(make_bot):
+    service = FakeService(now=WATCH_DAY, error=DOWN)
+    bot = make_bot(service)
+    for _ in range(3):
+        hourly_check(bot, service, failures=1)
+
+    service.error = None
+
+    assert hourly_check(bot, service) == []
+
+
+@pytest.mark.parametrize('failures', [0, 1])  # 1 — сбой отправки не подменяет исходное исключение
+def test_unexpected_error_counts_as_a_failure_and_is_raised(make_bot, failures):
+    service = FakeService(now=WATCH_DAY, error=ValueError('сломался разбор'))
+    bot = make_bot(service)
+    chat = Chat(OWNER, failures)
+    context = Recipients().context
+    context.bot = chat.bot
+
+    for _ in range(3):
+        with pytest.raises(ValueError, match='сломался разбор'):
+            asyncio.run(bot.watch.watch_next_month(context))
+        service.current += WATCH_INTERVAL
+
+    assert chat.texts == failing(3, error='сломался разбор')[failures:]
+
+
+def test_clubs_count_failures_separately(make_bot):
+    spartak = FakeService(now=WATCH_DAY, error=DOWN)
+    lunda = FakeService(last=LUNDA_CLOSED, error=ApiError('«Связист» ответил HTTP 502'))
+    bot = make_bot(spartak, lunda=lunda)
+
+    assert [run_job(bot.watch.watch_next_month, data=Venue.LUNDA) for _ in range(2)] == [[], []]
+    assert [run_job(bot.watch.watch_next_month, data=Venue.SPARTAK) for _ in range(3)] == [[], [], failing(3)]
+    lunda.error = None
+    assert run_job(bot.watch.watch_next_month, data=Venue.LUNDA) == []  # «Спартак» всё ещё не отвечает
+    spartak.error = None
+    assert run_job(bot.watch.watch_next_month, data=Venue.SPARTAK) == [format_checks_recovered(Venue.SPARTAK)]
+
+
+def test_open_month_is_not_checked_and_keeps_the_count(make_bot, storage):
+    service = FakeService(now=WATCH_DAY, error=DOWN)
+    bot = make_bot(service)
+    hourly_check(bot, service)
+    streak = bot.watch.failures[Venue.SPARTAK]
+    storage.mark_notified(Venue.SPARTAK, JANUARY, WATCH_DAY, 'Открылась запись на 01.2027.', [])
+
+    assert hourly_check(bot, service) == []
+    assert service.months == [JANUARY]
+    assert (bot.watch.failures, streak.count) == ({Venue.SPARTAK: streak}, 1)
+
+
+def test_secret_is_masked_in_the_report_and_in_status(make_bot, monkeypatch):
+    monkeypatch.setenv('API_KEY', 'fake-key-0123456789')
+    service = FakeService(now=WATCH_DAY, error=ApiError('ключ fake-key-0123456789 не подошёл'))
+    bot = make_bot(service)
+
+    texts = [hourly_check(bot, service) for _ in range(3)]
+
+    assert texts[-1] == failing(3, error='ключ *** не подошёл')
+    [status] = send(bot.watch.status, OWNER)
+    assert 'не удалась: ключ *** не подошёл\n' in status
