@@ -1,10 +1,12 @@
-"""Тексты бота: справка и отказы, разбор /courts, слоты дня по клубам, /status. Без Telegram и без состояния."""
+"""Тексты бота: справка и отказы, разбор /courts, слоты дня по клубам, /status, сбои проверок. Без Telegram и без
+состояния."""
 
 import math
 import string
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from tennis_booking.config import mask_secrets
 from tennis_booking.models import MonthCheck, Slot, Venue
 from tennis_booking.storage import User, UserStatus
 
@@ -167,9 +169,25 @@ def split_message(text: str) -> list[str]:
 
 
 def error_details(error: Exception) -> str:
-    """Подробности сбоя для владельца, обрезанные до ERROR_DETAIL_LIMIT; у исключения без текста — его тип."""
-    text = str(error) or type(error).__name__
+    """Подробности сбоя для владельца, обрезанные до ERROR_DETAIL_LIMIT; у исключения без текста — его тип.
+
+    Секреты маскируются до обрезки: от ключа на её границе остался бы кусок, который уже не найти.
+    """
+    text = mask_secrets(str(error) or type(error).__name__)
     return text if len(text) <= ERROR_DETAIL_LIMIT else text[:ERROR_DETAIL_LIMIT] + '…'
+
+
+def format_checks_failing(venue: Venue, since: datetime, count: int, error: str) -> str:
+    """Сообщение владельцу: `count` проверок клуба подряд не прошли, первая — в `since`; `error` — из error_details."""
+    return (
+        f'{VENUE_TITLES[venue]}: проверка записи не проходит с {since:%d.%m %H:%M}, сбоев подряд: {count}.\n'
+        f'Последняя ошибка: {error}\n'
+        'Подробнее — /status'
+    )
+
+
+def format_checks_recovered(venue: Venue) -> str:
+    return f'{VENUE_TITLES[venue]}: проверка записи снова проходит.'
 
 
 def format_status(month: date, clubs: list[ClubWatch], details: bool) -> str:
