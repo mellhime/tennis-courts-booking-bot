@@ -197,10 +197,10 @@ def test_lunda_notifies_once_when_its_last_day_moves_into_next_month(make_bot, s
 
 
 def test_lunda_api_error_is_not_a_notification(make_bot, storage):
-    bot = make_bot(FakeService(now=WATCH_DAY), lunda=FakeService(error=ApiError('Lunda: HTTP 502')))
+    bot = make_bot(FakeService(now=WATCH_DAY), lunda=FakeService(error=ApiError('«Связист» ответил HTTP 502')))
 
     assert run_job(bot.watch.watch_next_month, data=Venue.LUNDA) == []
     assert storage.notified_at(Venue.LUNDA, JANUARY) is None
     assert send(bot.watch.status, OWNER) == [
-        lunda_status(None, WatchAttempt(at=WATCH_DAY, month=JANUARY, error='Lunda: HTTP 502'))
+        lunda_status(None, WatchAttempt(at=WATCH_DAY, month=JANUARY, error='«Связист» ответил HTTP 502'))
     ]

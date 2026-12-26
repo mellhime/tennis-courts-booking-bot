@@ -14,7 +14,7 @@ def parse_max_date(response: Json) -> date:
     try:
         return date.fromisoformat(response['result']['maxDate'])
     except (KeyError, TypeError, ValueError) as error:
-        raise ApiError(f'неожиданный ответ Lunda available-dates: {error!r}') from error
+        raise ApiError(f'неожиданный ответ «Связиста» available-dates: {error!r}') from error
 
 
 def parse_slot_times(response: Json, club: Club, day: date) -> list[datetime]:
@@ -26,14 +26,14 @@ def parse_slot_times(response: Json, club: Club, day: date) -> list[datetime]:
         times: list[datetime] = []
         for club_slots in response['result']['clubSlots']:
             if club_slots['club']['uid'] != club.id:
-                raise ApiError(f'Lunda вернула слоты клуба {club_slots["club"]["uid"]} вместо {club.id}')
+                raise ApiError(f'«Связист» вернул слоты клуба {club_slots["club"]["uid"]} вместо {club.id}')
             for group in club_slots['slotGroups']:
                 times += [datetime.fromisoformat(slot['slot']) for slot in group['slots']]
     except (KeyError, TypeError, ValueError) as error:
-        raise ApiError(f'неожиданный ответ Lunda available-slots: {error!r}') from error
+        raise ApiError(f'неожиданный ответ «Связиста» available-slots: {error!r}') from error
     for starts_at in times:
         if starts_at.date() != day:
-            raise ApiError(f'Lunda вернула слот {starts_at:%d.%m %H:%M} на запрос {day:%d.%m}')
+            raise ApiError(f'«Связист» вернул слот {starts_at:%d.%m %H:%M} на запрос {day:%d.%m}')
     return times
 
 
@@ -52,5 +52,5 @@ def parse_offers(response: Json, club: Club, starts_at: datetime, length_min: in
             court = Court(club=club, id=category['categoryCode'], title=category['categoryName'], service=service)
             slots.append(Slot(court=court, starts_at=starts_at, length_min=length_min, price=offer['price']))
     except (KeyError, TypeError, ValueError) as error:
-        raise ApiError(f'неожиданный ответ Lunda offers: {error!r}') from error
+        raise ApiError(f'неожиданный ответ «Связиста» offers: {error!r}') from error
     return slots

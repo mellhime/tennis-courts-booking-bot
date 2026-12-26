@@ -29,7 +29,7 @@ def test_start_and_help_bring_the_menu(make_bot, command):
 
     assert chat.markups == [MENU]
     assert [[button.text for button in row] for row in MENU.keyboard] == [
-        ['Спартак', 'Lunda', 'Любой клуб'],
+        ['Спартак', 'Связист', 'Любой клуб'],
         ['Статус', 'Справка'],
     ]
 
@@ -38,7 +38,7 @@ def test_start_and_help_bring_the_menu(make_bot, command):
     ('text', 'venue', 'title', 'last'),
     [
         ('Спартак', Venue.SPARTAK, 'Спартак: выбери дату.', date(2027, 1, 31)),
-        ('Lunda', Venue.LUNDA, 'Lunda: выбери дату.', date(2026, 12, 31)),
+        ('Связист', Venue.LUNDA, 'Связист: выбери дату.', date(2026, 12, 31)),
         ('Любой клуб', None, 'Оба клуба: выбери дату.', date(2027, 1, 31)),
     ],
 )
@@ -51,11 +51,21 @@ def test_club_button_shows_the_calendar_of_its_club(make_bot, text, venue, title
     assert chat.markups == [calendar_keyboard(venue, TODAY, TODAY, last)]
 
 
+def test_lunda_button_of_a_kept_keyboard_shows_the_same_calendar(make_bot):
+    bot = make_bot(FakeService(), FakeService(last=date(2026, 12, 31)))
+
+    chat = tap(bot.day_checks.club_button, OWNER, 'Lunda')
+
+    assert chat.texts == ['Связист: выбери дату.']
+    assert chat.markups == [calendar_keyboard(Venue.LUNDA, TODAY, TODAY, date(2026, 12, 31))]
+    assert 'Lunda' not in [button.text for row in MENU.keyboard for button in row]
+
+
 def test_club_button_of_a_blocked_user_is_refused(make_bot, storage):
     storage.add_user(USER, 'Аня', NOW)
     storage.set_user_status(USER, UserStatus.BLOCKED)
 
-    chat = tap(make_bot().day_checks.club_button, USER, 'Lunda')
+    chat = tap(make_bot().day_checks.club_button, USER, 'Связист')
 
     assert chat.texts == [DENIED]
 

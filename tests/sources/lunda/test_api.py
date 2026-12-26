@@ -117,8 +117,40 @@ def test_not_json_is_api_error(lunda):
 def test_no_connection_is_api_error(lunda):
     lunda.respond(httpx.ConnectTimeout('_ssl.c:1018: The handshake operation timed out'))
 
-    with pytest.raises(ApiError, match='Lunda не ответила: _ssl.c:1018: The handshake operation timed out'):
+    with pytest.raises(ApiError, match='«Связист» не ответил: _ssl.c:1018: The handshake operation timed out'):
         lunda.api.slot_times(date(2026, 12, 18))
+
+
+@pytest.mark.parametrize(
+    ('call', 'response', 'text'),
+    [
+        (LundaApi.max_date, httpx.ConnectTimeout('timed out'), '«Связист» не ответил: timed out'),
+        (LundaApi.max_date, httpx.Response(400), '«Связист» ответил HTTP 400'),
+        (LundaApi.max_date, httpx.Response(200, content=b'<html>'), 'ответ «Связиста» — не JSON'),
+        (LundaApi.max_date, {}, 'неожиданный ответ «Связиста» available-dates'),
+        (lambda api: api.slot_times(date(2026, 12, 18)), {}, 'неожиданный ответ «Связиста» available-slots'),
+        (
+            lambda api: api.slot_times(date(2026, 12, 18)),
+            {'result': {'clubSlots': [{'club': {'uid': 'other'}}]}},
+            '«Связист» вернул слоты клуба other',
+        ),
+        (
+            lambda api: api.slot_times(date(2026, 12, 19)),
+            load_fixture('available-slots-2026-12-18.json'),
+            '«Связист» вернул слот 18.12 08:00 на запрос 19.12',
+        ),
+        (lambda api: api.offers(datetime(2026, 12, 18, 8)), {}, 'неожиданный ответ «Связиста» offers'),
+    ],
+)
+def test_error_text_names_the_club_not_the_widget(lunda, call, response, text):
+    """Текст ApiError видит пользователь: в /courts, /status и вместо календаря."""
+    lunda.respond(response)
+
+    with pytest.raises(ApiError) as error:
+        call(lunda.api)
+
+    assert str(error.value).startswith(text)
+    assert 'Lunda' not in str(error.value)
 
 
 def test_broken_tls_handshake_is_retried(monkeypatch):
@@ -140,7 +172,7 @@ def test_broken_tls_handshake_is_retried(monkeypatch):
 
     threading.Thread(target=drop, daemon=True).start()
     try:
-        with pytest.raises(ApiError, match='Lunda не ответила'):
+        with pytest.raises(ApiError, match='«Связист» не ответил'):
             LundaApi(SETTINGS, request_delay=0).max_date()
     finally:
         server.close()
