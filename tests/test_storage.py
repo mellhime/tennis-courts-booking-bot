@@ -3,7 +3,7 @@ from contextlib import closing
 from datetime import date, datetime
 
 from tennis_booking.models import Venue
-from tennis_booking.storage import Delivery, PendingCheck, Storage, User, UserStatus
+from tennis_booking.storage import Delivery, PendingCheck, Storage, User, UserStatus, Watcher, WatchResult
 from tests.bot.helpers import add_users
 
 JANUARY = date(2027, 1, 1)
@@ -12,6 +12,8 @@ OWNER = 111
 FRIEND = 222
 MESSAGE = 'Открылась запись на 01.2027.'
 DAY = date(2026, 12, 12)
+NEXT_DAY = date(2026, 12, 13)
+LIMIT = 3
 
 
 def test_new_storage_is_empty(storage):
@@ -156,7 +158,7 @@ def test_database_before_lunda_watch_keeps_spartak_notifications(db_path):  # б
         storage.mark_notified(Venue.LUNDA, JANUARY, NOTIFIED, MESSAGE, [FRIEND])  # ключ уже с клубом
     with closing(sqlite3.connect(db_path)) as db:  # переименованные старые таблицы удалены
         tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        assert tables == {'users', 'notified_months', 'deliveries', 'pending_checks'}
+        assert tables == {'users', 'notified_months', 'deliveries', 'pending_checks', 'day_watches'}
 
 
 def test_pending_checks_are_listed_in_request_order(storage):
@@ -200,3 +202,156 @@ def test_check_interrupted_before_venues_is_repeated_for_any_club(db_path):  # �
         assert storage.pending() == [PendingCheck(id=1, chat_id=OWNER, day=DAY, venue=None)]
         check = storage.add_pending(OWNER, DAY, Venue.SPARTAK)
         assert storage.pending()[-1] == check
+
+
+def test_database_0_3_0_gets_day_watches_and_keeps_its_data(db_path):
+    with closing(sqlite3.connect(db_path)) as db:
+        db.executescript(
+            'CREATE TABLE users (chat_id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,'
+            ' joined_at TEXT NOT NULL);'
+            'CREATE TABLE notified_months (venue TEXT NOT NULL, month TEXT NOT NULL, notified_at TEXT NOT NULL,'
+            ' PRIMARY KEY (venue, month));'
+            'CREATE TABLE deliveries (venue TEXT NOT NULL, month TEXT NOT NULL, chat_id INTEGER NOT NULL,'
+            ' message TEXT NOT NULL, PRIMARY KEY (venue, month, chat_id));'
+            'CREATE TABLE pending_checks (id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, day TEXT NOT NULL,'
+            ' venue TEXT);'
+            f"INSERT INTO users VALUES ({FRIEND}, 'Аня', 'active', '2026-12-11 18:30:00');"
+            "INSERT INTO notified_months VALUES ('lunda', '2027-01', '2026-12-21 14:05:30');"
+            f"INSERT INTO deliveries VALUES ('lunda', '2027-01', {FRIEND}, '{MESSAGE}');"
+            f"INSERT INTO pending_checks VALUES (5, {FRIEND}, '2026-12-12', 'spartak');"
+        )
+
+    with closing(Storage(db_path)) as storage:
+        assert storage.users() == [
+            User(chat_id=FRIEND, name='Аня', status=UserStatus.ACTIVE, joined_at=datetime(2026, 12, 11, 18, 30))
+        ]
+        assert storage.notified_at(Venue.LUNDA, JANUARY) == NOTIFIED
+        assert storage.undelivered(Venue.LUNDA, JANUARY) == [Delivery(chat_id=FRIEND, message=MESSAGE)]
+        assert storage.pending() == [PendingCheck(id=5, chat_id=FRIEND, day=DAY, venue=Venue.SPARTAK)]
+        assert storage.watches(FRIEND) == {}
+        assert storage.watch(FRIEND, DAY, [Venue.LUNDA], LIMIT) is WatchResult.ADDED
+
+
+def test_watches_are_listed_by_day_and_club(storage):
+    storage.watch(FRIEND, NEXT_DAY, [Venue.LUNDA], LIMIT)
+    storage.watch(FRIEND, DAY, [Venue.LUNDA, Venue.SPARTAK], LIMIT)
+    storage.watch(OWNER, DAY, [Venue.SPARTAK], LIMIT)
+
+    assert list(storage.watches(FRIEND).items()) == [(DAY, [Venue.SPARTAK, Venue.LUNDA]), (NEXT_DAY, [Venue.LUNDA])]
+    assert storage.watched_days(Venue.SPARTAK) == [DAY]  # одна дата, хотя следят двое
+    assert storage.watched_days(Venue.LUNDA) == [DAY, NEXT_DAY]
+    assert storage.watchers(Venue.SPARTAK, DAY) == [
+        Watcher(chat_id=OWNER, seen=None),
+        Watcher(chat_id=FRIEND, seen=None),
+    ]
+    assert storage.is_watching(FRIEND, Venue.LUNDA, NEXT_DAY)
+    assert not storage.is_watching(FRIEND, Venue.SPARTAK, NEXT_DAY)
+    assert not storage.is_watching(OWNER, Venue.LUNDA, DAY)
+
+
+def test_watch_limit_counts_days_of_one_chat(storage):
+    storage.watch(FRIEND, DAY, list(Venue), limit=2)  # два клуба — одна дата
+
+    assert storage.watch(FRIEND, NEXT_DAY, [Venue.SPARTAK], limit=2) is WatchResult.ADDED
+    assert storage.watch(FRIEND, JANUARY, [Venue.SPARTAK], limit=2) is WatchResult.LIMIT
+    assert JANUARY not in storage.watches(FRIEND)
+    assert storage.watch(FRIEND, NEXT_DAY, [Venue.LUNDA], limit=2) is WatchResult.ADDED  # клуб к той же дате
+    assert storage.watch(OWNER, JANUARY, [Venue.SPARTAK], limit=2) is WatchResult.ADDED
+
+
+def test_repeated_watch_keeps_seen_slots(storage):
+    storage.watch(FRIEND, DAY, [Venue.SPARTAK], LIMIT)
+    storage.save_seen(FRIEND, Venue.SPARTAK, DAY, {'слот 1'})
+
+    assert storage.watch(FRIEND, DAY, [Venue.SPARTAK], LIMIT) is WatchResult.EXISTS
+    assert storage.watch(FRIEND, DAY, list(Venue), LIMIT) is WatchResult.ADDED  # новый только «Связист»
+
+    assert storage.watchers(Venue.SPARTAK, DAY) == [Watcher(chat_id=FRIEND, seen=frozenset({'слот 1'}))]
+    assert storage.watchers(Venue.LUNDA, DAY) == [Watcher(chat_id=FRIEND, seen=None)]
+
+
+def test_seen_slots_are_saved_for_one_watch_only(storage):
+    storage.watch(FRIEND, DAY, list(Venue), LIMIT)
+    storage.watch(FRIEND, NEXT_DAY, [Venue.SPARTAK], LIMIT)
+    storage.watch(OWNER, DAY, [Venue.SPARTAK], LIMIT)
+
+    storage.save_seen(FRIEND, Venue.SPARTAK, DAY, {'слот 1', 'слот 2'})
+
+    assert storage.watchers(Venue.SPARTAK, DAY) == [
+        Watcher(chat_id=OWNER, seen=None),
+        Watcher(chat_id=FRIEND, seen=frozenset({'слот 1', 'слот 2'})),
+    ]
+    assert storage.watchers(Venue.SPARTAK, NEXT_DAY) == [Watcher(chat_id=FRIEND, seen=None)]
+    assert storage.watchers(Venue.LUNDA, DAY) == [Watcher(chat_id=FRIEND, seen=None)]
+
+
+def test_no_free_slots_seen_differs_from_nothing_saved(storage):
+    storage.watch(FRIEND, DAY, [Venue.SPARTAK], LIMIT)
+
+    storage.save_seen(FRIEND, Venue.SPARTAK, DAY, [])
+
+    assert storage.watchers(Venue.SPARTAK, DAY) == [Watcher(chat_id=FRIEND, seen=frozenset())]
+
+
+def test_unwatch_removes_the_day_in_every_club(storage):
+    storage.watch(FRIEND, DAY, list(Venue), LIMIT)
+    storage.watch(FRIEND, NEXT_DAY, [Venue.SPARTAK], LIMIT)
+    storage.watch(OWNER, DAY, [Venue.SPARTAK], LIMIT)
+
+    assert storage.unwatch(FRIEND, DAY) is True
+    assert storage.unwatch(FRIEND, DAY) is False
+
+    assert storage.watches(FRIEND) == {NEXT_DAY: [Venue.SPARTAK]}
+    assert storage.watches(OWNER) == {DAY: [Venue.SPARTAK]}
+
+
+def test_saving_seen_slots_does_not_restore_removed_watch(storage):
+    storage.watch(FRIEND, DAY, [Venue.SPARTAK], LIMIT)
+    storage.unwatch(FRIEND, DAY)  # пока шла проверка
+
+    storage.save_seen(FRIEND, Venue.SPARTAK, DAY, {'слот 1'})
+
+    assert storage.watches(FRIEND) == {}
+
+
+def test_blocking_drops_watches_of_that_user_only(storage):
+    [blocked, other] = add_users(storage, UserStatus.ACTIVE, UserStatus.ACTIVE)
+    for chat_id in (OWNER, blocked, other):
+        storage.watch(chat_id, DAY, list(Venue), LIMIT)
+
+    storage.set_user_status(blocked, UserStatus.BLOCKED)
+    storage.set_user_status(blocked, UserStatus.ACTIVE)  # разблокировка слежения не возвращает
+
+    assert storage.watches(blocked) == {}
+    assert [watcher.chat_id for watcher in storage.watchers(Venue.SPARTAK, DAY)] == [OWNER, other]
+
+
+def test_leaving_drops_watches_of_that_user_only(storage):
+    [left, other] = add_users(storage, UserStatus.ACTIVE, UserStatus.ACTIVE)
+    for chat_id in (OWNER, left, other):
+        storage.watch(chat_id, DAY, list(Venue), LIMIT)
+
+    storage.mark_left(left)
+    storage.mark_left(OWNER)  # владельца нет в users: он не уходит, и слежения остаются
+    storage.set_user_status(left, UserStatus.ACTIVE)  # /start слежения не возвращает
+
+    assert storage.watches(left) == {}
+    assert [watcher.chat_id for watcher in storage.watchers(Venue.SPARTAK, DAY)] == [OWNER, other]
+
+
+def test_past_watches_are_removed(storage):
+    for day in (DAY, NEXT_DAY, JANUARY):
+        storage.watch(FRIEND, day, list(Venue), LIMIT)
+
+    storage.remove_past_watches(today=NEXT_DAY)
+
+    assert list(storage.watches(FRIEND)) == [NEXT_DAY, JANUARY]
+
+
+def test_watches_survive_reopening(db_path):
+    with closing(Storage(db_path)) as first:
+        first.watch(FRIEND, DAY, [Venue.LUNDA], LIMIT)
+        first.save_seen(FRIEND, Venue.LUNDA, DAY, {'слот 1'})
+
+    with closing(Storage(db_path)) as reopened:
+        assert reopened.watchers(Venue.LUNDA, DAY) == [Watcher(chat_id=FRIEND, seen=frozenset({'слот 1'}))]
