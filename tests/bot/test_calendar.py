@@ -1,6 +1,7 @@
 import asyncio
 from datetime import date
 
+import httpx
 import pytest
 from telegram.error import BadRequest
 
@@ -8,8 +9,11 @@ from tennis_booking.bot.calendar_keyboard import calendar_keyboard
 from tennis_booking.bot_messages import DENIED, LAST_DAY_UNKNOWN, VenueDay, format_day
 from tennis_booking.models import Venue
 from tennis_booking.sources import ApiError
+from tennis_booking.sources.lunda.api import LundaApi
+from tennis_booking.sources.lunda.source import LundaSource
 from tennis_booking.storage import UserStatus
 from tests.bot.helpers import DAY, NOW, OWNER, USER, FakeService, any_club_answer, press, request
+from tests.sources.lunda.samples import SETTINGS
 
 TODAY = NOW.date()
 
@@ -55,6 +59,17 @@ def test_calendar_says_when_the_last_day_is_unknown(make_bot, caplog, error, log
     assert markups == [None]
     [warning] = [r for r in caplog.records if r.levelname == 'WARNING']
     assert warning.getMessage() == f'/courts any: календарь без последнего дня записи: {logged}'
+
+
+def test_calendar_says_when_the_lunda_response_is_corrupted(make_bot):
+    # stream, а не content: content httpx распаковывает уже в конструкторе Response, а не в запросе клиента
+    response = httpx.Response(200, headers={'Content-Encoding': 'gzip'}, stream=httpx.ByteStream(b'not gzip'))
+    api = LundaApi(SETTINGS, request_delay=0, transport=httpx.MockTransport(lambda request: response))
+
+    texts, markups = calendar_reply(make_bot(lunda=LundaSource(api, now=lambda: NOW)).day_checks.courts, ['lunda'])
+
+    assert texts == ['Не удалось узнать, до какого дня открыта запись. Попробуй позже.']
+    assert markups == [None]
 
 
 def test_month_button_redraws_the_same_message(make_bot):
