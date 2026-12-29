@@ -5,9 +5,11 @@ import math
 import string
 from dataclasses import dataclass
 from datetime import date, datetime
+from html import escape
 
 from tennis_booking.config import mask_secrets
 from tennis_booking.models import MonthCheck, Slot, Venue
+from tennis_booking.sources.reservi.booking import booking_url
 from tennis_booking.storage import User, UserStatus
 
 TELEGRAM_LIMIT = 4096  # лимит sendMessage; длину считаем в UTF-16 — это не меньше числа символов
@@ -127,12 +129,16 @@ def day_title(day: date) -> str:
 
 
 def format_day(day: date, venues: list[VenueDay]) -> str:
-    """Ответ /courts: раздел на каждую площадку в порядке `venues`."""
-    return '\n\n'.join([day_title(day), *map(format_venue_day, venues)])
+    """Ответ /courts в разметке HTML: раздел на каждую площадку в порядке `venues`."""
+    return '\n\n'.join([day_title(day), *(format_venue_day(day, venue) for venue in venues)])
 
 
-def format_venue_day(result: VenueDay) -> str:
-    """Раздел площадки: слоты по клубам, у клуба — его тариф; внутри клуба — в порядке `slots` (по времени)."""
+def format_venue_day(day: date, result: VenueDay) -> str:
+    """Раздел площадки в разметке HTML: слоты по клубам, у клуба — его тариф, а в «Спартаке» ещё ссылка на запись;
+    внутри клуба — в порядке `slots` (по времени).
+
+    Тег открывается и закрывается в одной строке: split_message режет текст между строками.
+    """
     title = VENUE_TITLES[result.venue]
     if result.failed:
         return f'{title}: не удалось получить расписание, попробуй позже.'
@@ -145,11 +151,11 @@ def format_venue_day(result: VenueDay) -> str:
         by_club.setdefault(slot.court.club.title, []).append(slot)
     lines = [f'{title}, свободных слотов: {len(result.slots)}']
     for club, club_slots in sorted(by_club.items()):
-        lines += [
-            '',
-            f'{club} · {club_slots[0].court.service.title}',
-            *(f'{slot.starts_at:%H:%M}  {slot.court.title} — {slot.price}₽' for slot in club_slots),
-        ]
+        court = club_slots[0].court
+        lines += ['', escape(f'{club} · {court.service.title}')]
+        if result.venue is Venue.SPARTAK:
+            lines.append(f'<a href="{escape(booking_url(court, day))}">Забронировать</a>')
+        lines += [escape(f'{slot.starts_at:%H:%M}  {slot.court.title} — {slot.price}₽') for slot in club_slots]
     return '\n'.join(lines)
 
 

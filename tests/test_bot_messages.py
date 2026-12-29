@@ -1,4 +1,6 @@
+from dataclasses import replace
 from datetime import date, datetime
+from html.parser import HTMLParser
 
 import pytest
 
@@ -22,6 +24,7 @@ from tennis_booking.bot_messages import (
 )
 from tennis_booking.models import Club, MonthCheck, Venue
 from tennis_booking.sources import ApiError
+from tennis_booking.sources.reservi.booking import booking_url
 from tennis_booking.storage import User, UserStatus
 from tests.bot.helpers import DAY, HARD, JANUARY, STADIUM, slot
 
@@ -72,10 +75,14 @@ def test_format_day_has_a_section_per_venue_with_slots_by_club():
         'Спартак, свободных слотов: 3\n'
         '\n'
         'КРЫТЫЕ КОРТЫ ГРУНТ · до N человек\n'
+        '<a href="https://tenniscentre-spartak.ru/arenda/#club_id=clay&amp;type=rent&amp;service_id=clay-small'
+        '&amp;show_type=day&amp;day=2026-12-12">Забронировать</a>\n'
         '07:00  Корт №2 — 3600₽\n'
         '22:00  Корт №1 — 2900₽\n'
         '\n'
         'КРЫТЫЕ КОРТЫ ХАРД · до N человек\n'
+        '<a href="https://tenniscentre-spartak.ru/arenda/#club_id=hard&amp;type=rent&amp;service_id=hard-small'
+        '&amp;show_type=day&amp;day=2026-12-12">Забронировать</a>\n'
         '07:00  Корт №1 — 3400₽\n'
         '\n'
         'Связист, свободных слотов: 1\n'
@@ -138,6 +145,79 @@ def test_split_message_keeps_lines_and_limit():
     assert len(chunks) > 1
     assert all(len(chunk.encode('utf-16-le')) <= 2 * TELEGRAM_LIMIT for chunk in chunks)
     assert '\n'.join(chunks) == text
+
+
+class Html(HTMLParser):
+    """Разметка сообщения глазами Telegram: `shown` — видимый текст, `tags` — теги по порядку, `links` — адреса."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.shown = ''
+        self.tags: list[str] = []
+        self.links: list[str | None] = []
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.tags.append(tag)
+        self.links.append(dict(attrs).get('href'))
+
+    def handle_endtag(self, tag: str) -> None:
+        self.tags.append(f'/{tag}')
+
+    def handle_data(self, data: str) -> None:
+        self.shown += data
+
+
+def test_format_day_links_to_booking_under_every_spartak_club_only():
+    clay, hard = slot(CLAY, 'Корт №2', 7), slot(HARD, 'Корт №1', 7)
+    lunda = slot(STADIUM, 'Крытые парные корты', 8)
+    text = format_day(DAY, [VenueDay(Venue.SPARTAK, [hard, clay, clay]), VenueDay(Venue.LUNDA, [lunda])])
+
+    message = Html(text)
+
+    assert message.links == [booking_url(clay.court, DAY), booking_url(hard.court, DAY)]
+    lines = message.shown.split('\n')
+    assert [lines[n - 1] for n, line in enumerate(lines) if line == 'Забронировать'] == [
+        'КРЫТЫЕ КОРТЫ ГРУНТ · до N человек',
+        'КРЫТЫЕ КОРТЫ ХАРД · до N человек',
+    ]
+
+
+@pytest.mark.parametrize('venue', list(Venue))
+def test_format_day_shows_markup_in_api_titles_as_text(venue):
+    first = slot(Club(id='x', title='Клуб <b>&'), 'Корт <i>&amp;', 7)
+    tariff = replace(first.court.service, title='до 4 <a href="x">&')
+    text = format_day(DAY, [VenueDay(venue, [replace(first, court=replace(first.court, service=tariff))])])
+
+    message = Html(text)
+
+    assert message.tags == (['a', '/a'] if venue is Venue.SPARTAK else [])
+    assert 'Клуб <b>& · до 4 <a href="x">&\n' in message.shown
+    assert message.shown.endswith('07:00  Корт <i>&amp; — 3400₽')
+
+
+def test_long_day_is_split_without_breaking_links():
+    link = f'<a href="{booking_url(slot(HARD, "", 7).court, DAY).replace("&", "&amp;")}">Забронировать</a>'
+    moved_whole = 0  # сколько раз граница сообщения пришлась на ссылку второго клуба
+    for shift in range(400):
+        slots = [
+            slot(CLAY, 'я' * shift, 7),
+            *[slot(CLAY, 'Корт №1', 7)] * 150,
+            *[slot(HARD, 'Корт №1', 7)] * 160,
+        ]
+        text = format_day(DAY, [VenueDay(Venue.SPARTAK, slots)])
+
+        chunks = split_message(text)
+
+        assert len(chunks) > 1
+        # пустая строка на границе сообщений пропадает
+        assert [line for chunk in chunks for line in chunk.split('\n') if line] == [x for x in text.split('\n') if x]
+        assert all(len(chunk.encode('utf-16-le')) <= 2 * TELEGRAM_LIMIT for chunk in chunks)
+        assert sum(chunk.split('\n').count(link) for chunk in chunks) == 1
+        assert all(Html(chunk).tags == ['a', '/a'] * chunk.count('Забронировать') for chunk in chunks)
+        moved_whole += any(chunk.startswith(link) for chunk in chunks)
+    assert moved_whole == len(link) + 1  # граница прошла через каждый символ ссылки
 
 
 NOTICED = datetime(2026, 12, 21, 14, 5)
