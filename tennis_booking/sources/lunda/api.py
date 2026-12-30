@@ -74,7 +74,7 @@ class LundaApi:
         started = time.monotonic()
         try:
             response = self.client.post(BASE_URL + method, content=json.dumps(body).encode(), headers=headers)
-        except httpx.TransportError as error:  # нет соединения, таймаут, оборванный ответ
+        except httpx.RequestError as error:  # нет соединения, таймаут, оборванный ответ, битый gzip
             raise ApiError(f'«Связист» не ответил: {str(error) or type(error).__name__}') from error
         if response.is_error:  # 400 — в том числе неверная подпись
             log.warning('Lunda %s: HTTP %d: %s', method, response.status_code, response.text[:300])

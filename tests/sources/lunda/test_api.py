@@ -121,6 +121,14 @@ def test_no_connection_is_api_error(lunda):
         lunda.api.slot_times(date(2026, 12, 18))
 
 
+def test_corrupted_gzip_is_api_error(lunda):
+    # stream, а не content: content httpx распаковывает уже в конструкторе Response, а не в запросе клиента
+    lunda.respond(httpx.Response(200, headers={'Content-Encoding': 'gzip'}, stream=httpx.ByteStream(b'not gzip')))
+
+    with pytest.raises(ApiError, match='«Связист» не ответил'):
+        lunda.api.max_date()
+
+
 @pytest.mark.parametrize(
     ('call', 'response', 'text'),
     [
