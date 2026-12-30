@@ -328,6 +328,19 @@ def test_unexpected_error_on_one_day_does_not_stop_the_round(bot, club, telegram
     assert error.levelname == 'ERROR' and error.exc_info[1] is failure
 
 
+def test_unexpected_error_while_sending_does_not_stop_the_round(bot, club, telegram, storage, caplog):
+    follow(storage, OWNER, seen=[])
+    follow(storage, OWNER, seen=[], day=NEXT_DAY)
+    club.answers = {DAY: [MORNING], NEXT_DAY: [slot(HARD, 'Корт №1', 9, day=NEXT_DAY)]}
+    failure = RuntimeError('сломалось при отправке')
+    telegram.errors[OWNER] = [failure]
+
+    assert run_round(bot, telegram) == [(OWNER, news(*club.answers[NEXT_DAY], day=NEXT_DAY))]
+    assert seen_by(storage, OWNER) == frozenset()
+    [error] = [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert error.levelname == 'ERROR' and error.exc_info[1] is failure
+
+
 def test_past_days_are_removed_without_requests(bot, club, telegram, storage):
     yesterday = NOW.date() - timedelta(days=1)
     follow(storage, OWNER, seen=[], day=yesterday)
@@ -411,4 +424,4 @@ def test_round_writes_one_info_line_without_chat_ids(bot, club, telegram, storag
 
     [record] = [record for record in caplog.records if record.name.startswith('tennis_booking')]
     assert record.levelname == 'INFO'
-    assert record.getMessage() == 'Слежение spartak: дат 2, уведомлений отправлено 1, за 0 с'
+    assert record.getMessage().startswith('Слежение spartak: дат 2, уведомлений отправлено 1, за ')

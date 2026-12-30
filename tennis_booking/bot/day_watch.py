@@ -55,8 +55,12 @@ class DayWatch:
         sent = 0
         for day in days:
             slots = await self._check(venue, day)
-            if slots is not None:
+            if slots is None:
+                continue
+            try:
                 sent += await self._notify(context.bot, venue, day, slots)
+            except Exception:  # остальные даты проверяем как обычно
+                log.error('Слежение %s %s: необработанная ошибка', venue, day, exc_info=True)
         elapsed = time.monotonic() - started
         log.info('Слежение %s: дат %d, уведомлений отправлено %d, за %.0f с', venue, len(days), sent, elapsed)
 
