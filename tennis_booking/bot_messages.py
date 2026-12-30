@@ -27,7 +27,8 @@ HELP = (
     'Кнопки внизу:\n'
     '«Спартак», «Связист» или «Любой клуб» — календарь, в нём выбери дату. Ответ — обычно до полуминуты.\n'
     '«Статус» — открылась ли запись на следующий месяц и чем кончилась последняя проверка.\n'
-    '«Справка» — эта справка.'
+    '«Справка» — эта справка.\n\n'
+    'Под ответом на дату — «Следить за кортами на эту дату»: проверяю её раз в полчаса и пишу, когда освободится корт.'
 )
 OWNER_HELP = HELP + '\n\n/users — пользователи бота, блокировка и разблокировка.'
 DENIED = 'Доступ к боту закрыт.'
@@ -148,6 +149,23 @@ def format_venue_day(day: date, result: VenueDay) -> str:
 def format_new_slots(venue: Venue, day: date, slots: list[Slot]) -> str:
     """Уведомление слежения за датой в разметке HTML: `slots` — только освободившиеся."""
     return '\n'.join([f'{VENUE_TITLES[venue]}, {day_title(day)}: освободились корты', *_slot_lines(venue, day, slots)])
+
+
+def format_watch_added(day: date, venues: list[Venue]) -> str:
+    """Подтверждение слежения: `venues` — все клубы, за которыми человек теперь следит на эту дату."""
+    clubs = ', '.join(VENUE_TITLES[venue] for venue in venues)
+    return (
+        f'Слежу за кортами на {day_title(day)}: {clubs}. Напишу, когда освободится корт. '
+        f'Слежение кончится после {day:%d.%m}.'
+    )
+
+
+def format_already_watching(day: date) -> str:
+    return f'Уже слежу за {day:%d.%m}.'
+
+
+def format_watch_limit(limit: int) -> str:
+    return f'Слежу уже за {limit} датами — больше нельзя. Снять слежение можно в «Статусе».'
 
 
 def _slot_lines(venue: Venue, day: date, slots: list[Slot]) -> list[str]:

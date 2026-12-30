@@ -266,16 +266,15 @@ class Storage:
             'SELECT chat_id, seen FROM day_watches WHERE venue = ? AND day = ? ORDER BY chat_id',
             (venue, day.isoformat()),
         ).fetchall()
-        return [
-            Watcher(chat_id=chat_id, seen=None if seen is None else frozenset(json.loads(seen)))
-            for chat_id, seen in rows
-        ]
+        return [_watcher(chat_id, seen) for chat_id, seen in rows]
 
-    def is_watching(self, chat_id: int, venue: Venue, day: date) -> bool:
+    def watcher(self, chat_id: int, venue: Venue, day: date) -> Watcher | None:
+        """Слежение чата за датой клуба; None — не следит."""
         row = self._db.execute(
-            'SELECT 1 FROM day_watches WHERE chat_id = ? AND venue = ? AND day = ?', (chat_id, venue, day.isoformat())
+            'SELECT seen FROM day_watches WHERE chat_id = ? AND venue = ? AND day = ?',
+            (chat_id, venue, day.isoformat()),
         ).fetchone()
-        return row is not None
+        return _watcher(chat_id, row[0]) if row else None
 
     def save_seen(self, chat_id: int, venue: Venue, day: date, seen: Collection[str]) -> None:
         """Запоминает ключи слотов, о которых человек знает. Снятое слежение не возвращает."""
@@ -288,6 +287,10 @@ class Storage:
     def remove_past_watches(self, today: date) -> None:
         with self._db:
             self._db.execute('DELETE FROM day_watches WHERE day < ?', (today.isoformat(),))
+
+
+def _watcher(chat_id: int, seen: str | None) -> Watcher:
+    return Watcher(chat_id=chat_id, seen=None if seen is None else frozenset(json.loads(seen)))
 
 
 def _month_key(month: date) -> str:

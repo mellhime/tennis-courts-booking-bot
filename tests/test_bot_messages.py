@@ -6,12 +6,15 @@ import pytest
 
 from tennis_booking.bot_messages import (
     ERROR_DETAIL_LIMIT,
+    HELP,
+    OWNER_HELP,
     TELEGRAM_LIMIT,
     USERS_PER_PAGE,
     ClubWatch,
     VenueDay,
     WatchAttempt,
     error_details,
+    format_already_watching,
     format_checks_failing,
     format_checks_recovered,
     format_day,
@@ -20,6 +23,8 @@ from tennis_booking.bot_messages import (
     format_new_slots,
     format_status,
     format_users,
+    format_watch_added,
+    format_watch_limit,
     parse_courts,
     split_message,
 )
@@ -374,3 +379,21 @@ def test_format_users_page_with_the_longest_names_fits_in_a_message():
     ]
 
     assert len(format_users(users, 1).encode('utf-16-le')) <= 2 * TELEGRAM_LIMIT
+
+
+def test_watch_confirmation_names_the_day_the_clubs_and_the_end():
+    assert format_watch_added(date(2027, 1, 15), [Venue.SPARTAK, Venue.LUNDA]) == (
+        'Слежу за кортами на 15.01 (пт): Спартак, Связист. Напишу, когда освободится корт. '
+        'Слежение кончится после 15.01.'
+    )
+
+
+def test_other_answers_to_the_watch_button():
+    assert format_already_watching(date(2027, 1, 15)) == 'Уже слежу за 15.01.'
+    assert format_watch_limit(3) == 'Слежу уже за 3 датами — больше нельзя. Снять слежение можно в «Статусе».'
+
+
+@pytest.mark.parametrize('text', [HELP, OWNER_HELP])
+def test_help_tells_about_watching_a_day(text):
+    [line] = [line for line in text.split('\n') if '«Следить за кортами на эту дату»' in line]
+    assert 'раз в полчаса' in line

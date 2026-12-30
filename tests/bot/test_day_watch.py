@@ -9,12 +9,19 @@ import pytest
 from telegram.error import Forbidden, TimedOut
 
 from tennis_booking.bot.app import CourtsBot
-from tennis_booking.bot.day_watch import slot_key
-from tennis_booking.bot_messages import TELEGRAM_LIMIT, format_new_slots
+from tennis_booking.bot.day_watch import slot_key, watch_keyboard
+from tennis_booking.bot_messages import (
+    DENIED,
+    TELEGRAM_LIMIT,
+    format_already_watching,
+    format_new_slots,
+    format_watch_added,
+    format_watch_limit,
+)
 from tennis_booking.models import Slot, Venue
 from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
 from tennis_booking.storage import Storage, UserStatus, Watcher
-from tests.bot.helpers import DAY, HARD, NOW, OWNER, STADIUM, FakeService, add_users, slot
+from tests.bot.helpers import DAY, HARD, NOW, OWNER, STADIUM, FakeService, Press, add_users, press, slot
 
 NEXT_DAY = date(2026, 12, 13)
 MORNING = slot(HARD, 'Корт №1', 9)
@@ -425,3 +432,210 @@ def test_round_writes_one_info_line_without_chat_ids(bot, club, telegram, storag
     [record] = [record for record in caplog.records if record.name.startswith('tennis_booking')]
     assert record.levelname == 'INFO'
     assert record.getMessage().startswith('Слежение spartak: дат 2, уведомлений отправлено 1, за ')
+
+
+def resubscribe(storage: Storage, chat_id: int) -> None:
+    """«Не следить», а потом снова «Следить»: новое слежение, `seen` которого ещё не запомнили."""
+    storage.unwatch(chat_id, DAY)
+    storage.watch(chat_id, DAY, [Venue.SPARTAK], limit=3)
+
+
+def test_watch_set_again_during_the_round_starts_silently(bot, club, telegram, storage, caplog):
+    [first, second] = add_users(storage, UserStatus.ACTIVE, UserStatus.ACTIVE)
+    follow(storage, first, seen=[])
+    follow(storage, second, seen=[])
+    club.answers[DAY] = [MORNING]
+    telegram.on_send = lambda: resubscribe(storage, second)  # пока уведомление уходит первому
+
+    assert run_round(bot, telegram) == [(first, news(MORNING))]
+    assert errors_in(caplog) == []
+
+    assert run_round(bot, telegram) == []  # первое запоминание — тоже без сообщения
+    assert seen_by(storage, second) == keys(MORNING)
+
+
+def test_round_does_not_replace_what_a_watch_set_again_has_already_remembered(bot, club, telegram, storage):
+    [first, second] = add_users(storage, UserStatus.ACTIVE, UserStatus.ACTIVE)
+    follow(storage, first, seen=[])
+    follow(storage, second, seen=[])
+    club.answers[DAY] = [MORNING, NOON]
+
+    def resubscribe_and_remember() -> None:  # проверка после подписки увидела то, чего круг ещё не знает
+        resubscribe(storage, second)
+        storage.save_seen(second, Venue.SPARTAK, DAY, keys(MORNING, EVENING))
+
+    telegram.on_send = resubscribe_and_remember
+
+    assert run_round(bot, telegram) == [(first, news(MORNING, NOON))]
+    assert seen_by(storage, second) == keys(MORNING, EVENING)
+
+
+@pytest.mark.parametrize('remembered', [True, False])  # успела ли проверка после подписки до конца отправки
+def test_watch_set_again_while_its_own_notification_is_being_sent_starts_silently(
+    bot, club, telegram, storage, caplog, remembered
+):
+    follow(storage, OWNER, seen=[])
+    club.answers[DAY] = [MORNING]
+    deliver = telegram.send_message
+
+    async def send_slowly(*args: object, **options: object) -> None:
+        club.answers[DAY] = [MORNING, NOON]  # NOON освободился до новой подписки: человек видит его в ответе
+        resubscribe(storage, OWNER)
+        if remembered:
+            await bot.day_watch.remember(Venue.SPARTAK, DAY)
+        await deliver(*args, **options)
+
+    telegram.send_message = send_slowly
+    assert run_round(bot, telegram) == [(OWNER, news(MORNING))]
+    assert seen_by(storage, OWNER) == (keys(MORNING, NOON) if remembered else None)
+    telegram.send_message = deliver
+
+    assert run_round(bot, telegram) == []  # новых кортов нет
+    assert seen_by(storage, OWNER) == keys(MORNING, NOON)
+    assert errors_in(caplog) == []
+
+
+def test_watch_keyboard_carries_the_club_and_the_day():
+    [[button]] = watch_keyboard(Venue.LUNDA, DAY).inline_keyboard
+    assert (button.text, button.callback_data) == ('Следить за кортами на эту дату', 'watch:lunda:2026-12-12')
+    [[button]] = watch_keyboard(None, DAY).inline_keyboard
+    assert button.callback_data == 'watch:any:2026-12-12'
+
+
+def press_watch(bot: CourtsBot, chat_id: int = OWNER, club: str = 'any', day: date = DAY) -> Press:
+    return press(bot.day_watch.watch_button, chat_id, f'watch:{club}:{day.isoformat()}')
+
+
+def test_watch_button_of_any_club_watches_both_and_remembers_silently(make_bot, storage):
+    spartak, lunda = Club(), Club()
+    spartak.answers[DAY] = [MORNING]
+    lunda.answers[DAY] = NotOpenYet(date(2026, 12, 11))
+
+    pressed = press_watch(make_bot(spartak, lunda))
+
+    assert pressed.texts == [format_watch_added(DAY, [Venue.SPARTAK, Venue.LUNDA])]  # о слотах — ни слова
+    assert pressed.answered == 1
+    assert storage.watches(OWNER) == {DAY: [Venue.SPARTAK, Venue.LUNDA]}
+    assert spartak.days == lunda.days == [DAY]
+    assert storage.watchers(Venue.SPARTAK, DAY) == [Watcher(OWNER, keys(MORNING))]
+    assert storage.watchers(Venue.LUNDA, DAY) == [Watcher(OWNER, frozenset())]
+
+
+@pytest.mark.parametrize('venue', list(Venue))
+def test_watch_button_of_one_club_watches_only_it(make_bot, storage, venue):
+    clubs = {Venue.SPARTAK: Club(), Venue.LUNDA: Club()}
+
+    pressed = press_watch(make_bot(clubs[Venue.SPARTAK], clubs[Venue.LUNDA]), club=venue)
+
+    assert pressed.texts == [format_watch_added(DAY, [venue])]
+    assert storage.watches(OWNER) == {DAY: [venue]}
+    assert {other: club.days for other, club in clubs.items()} == {
+        other: [DAY] if other is venue else [] for other in Venue
+    }
+
+
+def test_watch_is_confirmed_before_the_club_is_asked(bot, club, storage):
+    pressed = Press(OWNER, 'watch:spartak:2026-12-12')
+    texts_at_request = []
+
+    def slots_on(day: date) -> list[Slot]:
+        texts_at_request.append(list(pressed.texts))
+        return []
+
+    club.slots_on = slots_on
+    update = SimpleNamespace(effective_chat=pressed.chat, effective_message=None, callback_query=pressed.query)
+    asyncio.run(bot.day_watch.watch_button(update, SimpleNamespace(bot=pressed.bot)))
+
+    assert texts_at_request == [[format_watch_added(DAY, [Venue.SPARTAK])]]
+
+
+def test_failed_check_after_watching_is_logged_and_left_to_the_round(bot, club, telegram, storage, caplog):
+    club.answers[DAY] = ApiError('1С недоступна')
+
+    pressed = press_watch(bot, club='spartak')
+
+    assert pressed.texts == [format_watch_added(DAY, [Venue.SPARTAK])]
+    assert seen_by(storage, OWNER) is None
+    [warning] = [record for record in caplog.records if record.levelno >= logging.WARNING]
+    assert '1С недоступна' in warning.getMessage()
+
+    club.answers[DAY] = [MORNING]
+    assert run_round(bot, telegram) == []
+    assert seen_by(storage, OWNER) == keys(MORNING)
+
+
+def test_second_press_says_the_day_is_already_watched(bot, club, storage):
+    press_watch(bot, club='spartak')
+
+    pressed = press_watch(bot, club='spartak')
+
+    assert pressed.texts == [format_already_watching(DAY)]
+    assert club.days == [DAY]  # вторая проверка не нужна
+    assert storage.watches(OWNER) == {DAY: [Venue.SPARTAK]}
+
+
+def test_adding_a_club_to_a_watched_day_checks_only_the_new_one(make_bot, storage):
+    spartak, lunda = Club(), Club()
+    bot = make_bot(spartak, lunda)
+    press_watch(bot, club='lunda')
+
+    pressed = press_watch(bot, club='any')
+
+    assert pressed.texts == [format_watch_added(DAY, [Venue.SPARTAK, Venue.LUNDA])]
+    assert (spartak.days, lunda.days) == ([DAY], [DAY])
+
+
+def test_fourth_day_is_refused_even_for_the_owner(bot, club, storage):
+    days = [DAY + timedelta(days=n) for n in range(4)]
+    for day in days[:3]:
+        assert press_watch(bot, day=day).texts == [format_watch_added(day, list(Venue))]  # два клуба — одна дата
+
+    pressed = press_watch(bot, day=days[3])
+
+    assert pressed.texts == [format_watch_limit(3)]
+    assert list(storage.watches(OWNER)) == days[:3]
+    assert club.days == days[:3]
+
+
+def test_yesterday_does_not_take_a_place_after_midnight(bot, storage):
+    yesterday = NOW.date() - timedelta(days=1)  # круг после полуночи ещё не прошёл
+    for day in [yesterday, DAY, NEXT_DAY]:
+        follow(storage, OWNER, seen=[], day=day)
+
+    press_watch(bot, club='spartak', day=NOW.date())
+
+    assert list(storage.watches(OWNER)) == [NOW.date(), DAY, NEXT_DAY]
+
+
+def test_watch_button_of_a_passed_day_is_refused(bot, club, storage):
+    pressed = press_watch(bot, day=NOW.date() - timedelta(days=1))
+
+    assert pressed.texts == ['06.12.2026 уже прошло']
+    assert storage.watches(OWNER) == {}
+    assert club.days == []
+
+
+def test_watch_button_of_a_blocked_user_is_refused(bot, club, storage):
+    [user] = add_users(storage, UserStatus.BLOCKED)
+
+    pressed = press_watch(bot, user)
+
+    assert pressed.texts == [DENIED]
+    assert storage.watches(user) == {}
+    assert club.days == []
+
+
+def test_user_blocked_while_the_press_is_handled_gets_no_watch(bot, club, storage):
+    [user] = add_users(storage, UserStatus.ACTIVE)
+    pressed = Press(user, 'watch:any:2026-12-12')
+
+    async def block(text: str | None = None) -> None:  # владелец нажал «Заблокировать», пока снимались «часики»
+        storage.set_user_status(user, UserStatus.BLOCKED)
+
+    pressed.query.answer = block
+    update = SimpleNamespace(effective_chat=pressed.chat, effective_message=None, callback_query=pressed.query)
+    asyncio.run(bot.day_watch.watch_button(update, SimpleNamespace(bot=pressed.bot)))
+
+    assert pressed.texts == [DENIED]
+    assert storage.watches(user) == {}
+    assert club.days == []

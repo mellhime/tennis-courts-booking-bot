@@ -19,6 +19,7 @@ from tennis_booking.bot.calendar_keyboard import (
     parse_month_button,
     parse_pick_button,
 )
+from tennis_booking.bot.day_watch import watch_keyboard
 from tennis_booking.bot.menu import CLUB_BUTTONS
 from tennis_booking.bot_messages import (
     FAILED,
@@ -205,18 +206,20 @@ class DayChecks:
         passed = next((result for result in results if isinstance(result, DayPassed)), None)
         if passed is not None:
             log.info('/courts %s: %s', check.day, passed)
-            texts = [str(passed)]
+            texts, keyboard = [str(passed)], None
         else:
             texts = split_message(format_day(check.day, results))
+            keyboard = watch_keyboard(check.venue, check.day)
         if not self.access.allowed(check.chat_id):  # владелец заблокировал, пока шла проверка
             log.info('/courts %s: у пользователя больше нет доступа, ответ не отправляю', check.day)
             return
-        for text in texts:
+        for number, text in enumerate(texts, start=1):
             await bot.send_message(
                 check.chat_id,
                 text,
                 parse_mode=ParseMode.HTML,
                 link_preview_options=LinkPreviewOptions(is_disabled=True),
+                reply_markup=keyboard if number == len(texts) else None,
             )
 
     async def _venue_day(self, venue: Venue, day: date) -> VenueDay | DayPassed:
