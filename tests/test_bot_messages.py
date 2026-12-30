@@ -30,7 +30,8 @@ from tennis_booking.bot_messages import (
 )
 from tennis_booking.models import Club, MonthCheck, Venue
 from tennis_booking.sources import ApiError
-from tennis_booking.sources.reservi.booking import booking_url
+from tennis_booking.sources.lunda.booking import booking_url as lunda_url
+from tennis_booking.sources.reservi.booking import booking_url as spartak_url
 from tennis_booking.storage import User, UserStatus
 from tests.bot.helpers import DAY, HARD, JANUARY, STADIUM, slot
 
@@ -94,6 +95,8 @@ def test_format_day_has_a_section_per_venue_with_slots_by_club():
         'Связист, свободных слотов: 1\n'
         '\n'
         'Стадион «Связист» · до N человек\n'
+        '<a href="https://app.lundapadel.ru/create-booking-web?preferredClubs=stadium&amp;sportType=TENNIS">'
+        'Забронировать</a>\n'
         '08:00  Крытые парные корты — 2500₽'
     )
 
@@ -154,13 +157,15 @@ def test_format_new_slots_groups_them_like_courts():
     assert sections.count('>Забронировать</a>') == 2
 
 
-def test_format_new_slots_escapes_club_titles_and_has_no_link_for_lunda():
+def test_format_new_slots_of_lunda_has_a_booking_link_and_escapes_titles():
     club = Club(id='stadium', title='Корты <b>&')
 
     assert format_new_slots(Venue.LUNDA, DAY, [slot(club, 'Крытые <одиночные>', 8, 2500)]) == (
         'Связист, 12.12 (сб): освободились корты\n'
         '\n'
         'Корты &lt;b&gt;&amp; · до N человек\n'
+        '<a href="https://app.lundapadel.ru/create-booking-web?preferredClubs=stadium&amp;sportType=TENNIS">'
+        'Забронировать</a>\n'
         '08:00  Крытые &lt;одиночные&gt; — 2500₽'
     )
 
@@ -197,18 +202,19 @@ class Html(HTMLParser):
         self.shown += data
 
 
-def test_format_day_links_to_booking_under_every_spartak_club_only():
+def test_format_day_links_to_booking_under_every_club():
     clay, hard = slot(CLAY, 'Корт №2', 7), slot(HARD, 'Корт №1', 7)
     lunda = slot(STADIUM, 'Крытые парные корты', 8)
     text = format_day(DAY, [VenueDay(Venue.SPARTAK, [hard, clay, clay]), VenueDay(Venue.LUNDA, [lunda])])
 
     message = Html(text)
 
-    assert message.links == [booking_url(clay.court, DAY), booking_url(hard.court, DAY)]
+    assert message.links == [spartak_url(clay.court, DAY), spartak_url(hard.court, DAY), lunda_url(STADIUM)]
     lines = message.shown.split('\n')
     assert [lines[n - 1] for n, line in enumerate(lines) if line == 'Забронировать'] == [
         'КРЫТЫЕ КОРТЫ ГРУНТ · до N человек',
         'КРЫТЫЕ КОРТЫ ХАРД · до N человек',
+        'Стадион «Связист» · до N человек',
     ]
 
 
@@ -220,13 +226,13 @@ def test_format_day_shows_markup_in_api_titles_as_text(venue):
 
     message = Html(text)
 
-    assert message.tags == (['a', '/a'] if venue is Venue.SPARTAK else [])
+    assert message.tags == ['a', '/a']
     assert 'Клуб <b>& · до 4 <a href="x">&\n' in message.shown
     assert message.shown.endswith('07:00  Корт <i>&amp; — 3400₽')
 
 
 def test_long_day_is_split_without_breaking_links():
-    link = f'<a href="{booking_url(slot(HARD, "", 7).court, DAY).replace("&", "&amp;")}">Забронировать</a>'
+    link = f'<a href="{spartak_url(slot(HARD, "", 7).court, DAY).replace("&", "&amp;")}">Забронировать</a>'
     moved_whole = 0  # сколько раз граница сообщения пришлась на ссылку второго клуба
     for shift in range(400):
         slots = [

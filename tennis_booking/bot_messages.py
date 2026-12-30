@@ -9,7 +9,8 @@ from html import escape
 
 from tennis_booking.config import mask_secrets
 from tennis_booking.models import MonthCheck, Slot, Venue
-from tennis_booking.sources.reservi.booking import booking_url
+from tennis_booking.sources.lunda.booking import booking_url as lunda_url
+from tennis_booking.sources.reservi.booking import booking_url as spartak_url
 from tennis_booking.storage import User, UserStatus
 
 TELEGRAM_LIMIT = 4096  # лимит sendMessage; длину считаем в UTF-16 — это не меньше числа символов
@@ -169,8 +170,8 @@ def format_watch_limit(limit: int) -> str:
 
 
 def _slot_lines(venue: Venue, day: date, slots: list[Slot]) -> list[str]:
-    """Строки слотов в разметке HTML: по клубам, у клуба — его тариф, а в «Спартаке» ещё ссылка на запись; внутри
-    клуба — в порядке `slots` (по времени). Перед каждым клубом — пустая строка.
+    """Строки слотов в разметке HTML: по клубам, у клуба — его тариф и ссылка на запись; внутри клуба — в порядке
+    `slots` (по времени). Перед каждым клубом — пустая строка.
 
     Тег открывается и закрывается в одной строке: split_message режет текст между строками.
     """
@@ -180,9 +181,8 @@ def _slot_lines(venue: Venue, day: date, slots: list[Slot]) -> list[str]:
     lines: list[str] = []
     for club, club_slots in sorted(by_club.items()):
         court = club_slots[0].court
-        lines += ['', escape(f'{club} · {court.service.title}')]
-        if venue is Venue.SPARTAK:
-            lines.append(f'<a href="{escape(booking_url(court, day))}">Забронировать</a>')
+        url = spartak_url(court, day) if venue is Venue.SPARTAK else lunda_url(court.club)
+        lines += ['', escape(f'{club} · {court.service.title}'), f'<a href="{escape(url)}">Забронировать</a>']
         lines += [escape(f'{slot.starts_at:%H:%M}  {slot.court.title} — {slot.price}₽') for slot in club_slots]
     return lines
 
