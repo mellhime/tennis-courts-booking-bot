@@ -131,7 +131,7 @@ class Chat:
         self.texts.append(text)
         self.markups.append(reply_markup)
 
-    async def _send(self, chat_id: int, text: str, reply_markup: object = None) -> None:
+    async def _send(self, chat_id: int, text: str, reply_markup: object = None, **options: object) -> None:
         assert chat_id == self.chat_id
         if self.failures:
             self.failures -= 1
