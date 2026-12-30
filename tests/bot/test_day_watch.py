@@ -10,7 +10,7 @@ import pytest
 from telegram.error import Forbidden, TimedOut
 
 from tennis_booking.bot.app import CourtsBot
-from tennis_booking.bot.day_watch import slot_key, unwatch_keyboard, watch_keyboard
+from tennis_booking.bot.day_watch import WATCHED_DAYS_LIMIT, slot_key, unwatch_keyboard, watch_keyboard
 from tennis_booking.bot_messages import (
     DENIED,
     TELEGRAM_LIMIT,
@@ -403,7 +403,7 @@ def test_remember_fills_only_new_watchers_and_sends_nothing(bot, club, telegram,
     follow(storage, user, seen=None)
     club.answers[DAY] = [MORNING, NOON]
 
-    asyncio.run(bot.day_watch.remember(Venue.SPARTAK, DAY))
+    asyncio.run(bot.day_watch.remember(OWNER, Venue.SPARTAK, DAY))
 
     assert club.days == [DAY]
     assert seen_by(storage, user) == keys(MORNING, NOON)
@@ -416,7 +416,7 @@ def test_failed_remember_leaves_it_to_the_round(bot, club, telegram, storage, fa
     follow(storage, OWNER, seen=None)
     club.answers[DAY] = failure
 
-    asyncio.run(bot.day_watch.remember(Venue.SPARTAK, DAY))
+    asyncio.run(bot.day_watch.remember(OWNER, Venue.SPARTAK, DAY))
 
     assert seen_by(storage, OWNER) is None
 
@@ -483,7 +483,7 @@ def test_watch_set_again_while_its_own_notification_is_being_sent_starts_silentl
         club.answers[DAY] = [MORNING, NOON]  # NOON освободился до новой подписки: человек видит его в ответе
         resubscribe(storage, OWNER)
         if remembered:
-            await bot.day_watch.remember(Venue.SPARTAK, DAY)
+            await bot.day_watch.remember(OWNER, Venue.SPARTAK, DAY)
         await deliver(*args, **options)
 
     telegram.send_message = send_slowly
@@ -742,15 +742,14 @@ class HeldClub(Club):
         self.release = threading.Event()
 
     def slots_on(self, day: date) -> list[Slot]:
-        slots = super().slots_on(day)
         self.asked.set()
         assert self.release.wait(timeout=5)
-        return slots
+        return super().slots_on(day)
 
 
-def start_press(handler, data: str) -> asyncio.Task:
+def start_press(handler, data: str, chat_id: int = OWNER) -> asyncio.Task:
     """Нажатие в уже идущем event loop: можно нажать ещё раз, пока прошлое не обработано."""
-    pressed = Press(OWNER, data)
+    pressed = Press(chat_id, data)
     update = SimpleNamespace(effective_chat=pressed.chat, effective_message=None, callback_query=pressed.query)
     return asyncio.create_task(handler(update, SimpleNamespace(bot=pressed.bot)))
 
@@ -807,3 +806,88 @@ def test_watching_again_after_the_check_remembers_anew(bot, club, storage):
 
     assert club.days == [DAY, DAY]
     assert seen_by(storage, OWNER) == keys(MORNING)
+
+
+@pytest.mark.parametrize('answer', [[], NotOpenYet(DAY)])  # NotOpenYet — даты за окном записи
+def test_one_chat_cannot_fill_the_queue_with_different_days(make_bot, storage, answer):
+    [other] = add_users(storage, UserStatus.ACTIVE)
+    lunda = HeldClub()
+    days = [DAY + timedelta(days=n) for n in range(20)]
+    others_day = days[-1] + timedelta(days=1)
+    lunda.answers = dict.fromkeys(days, answer) | {others_day: [MORNING]}
+    bot = make_bot(Club(), lunda)
+
+    async def cycle() -> None:
+        presses = []
+        for day in days:
+            presses.append(start_press(bot.day_watch.watch_button, f'watch:lunda:{day}'))
+            await asyncio.sleep(0)
+            await start_press(bot.day_watch.unwatch_button, f'unwatch:{day}')
+        presses.append(start_press(bot.day_watch.watch_button, f'watch:lunda:{others_day}', other))
+        await asyncio.wait(presses, timeout=0.2)
+        lunda.release.set()
+        await asyncio.gather(*presses)
+
+    asyncio.run(cycle())
+
+    assert lunda.days == [*days[:WATCHED_DAYS_LIMIT], others_day]
+    assert storage.watchers(Venue.LUNDA, others_day) == [Watcher(other, keys(MORNING))]  # у другого — как обычно
+
+
+def test_limit_of_checks_counts_days_and_is_not_bypassed_by_the_other_club(make_bot, storage):
+    spartak, lunda = HeldClub(), HeldClub()
+    bot = make_bot(spartak, lunda)
+    days = [DAY + timedelta(days=n) for n in range(5)]
+
+    async def cycle() -> None:
+        presses = []
+        for club, day in [
+            *(('lunda', day) for day in days[:3]),
+            ('spartak', days[3]),  # новая дата в другом клубе
+            ('any', days[4]),
+            ('lunda', days[0]),  # повтор даты, которую уже проверяют
+            ('any', days[0]),  # второй клуб той же даты — не новая дата
+        ]:
+            presses.append(start_press(bot.day_watch.watch_button, f'watch:{club}:{day}'))
+            await asyncio.wait(presses, timeout=0.05)
+            await start_press(bot.day_watch.unwatch_button, f'unwatch:{day}')
+        spartak.release.set()
+        lunda.release.set()
+        await asyncio.gather(*presses)
+
+    asyncio.run(cycle())
+
+    assert lunda.days == days[:3]
+    assert spartak.days == [days[0]]
+
+
+def test_watch_over_the_limit_of_checks_is_remembered_by_the_round(make_bot, telegram, storage):
+    club = HeldClub()
+    bot = make_bot(club)
+    days = [DAY + timedelta(days=n) for n in range(4)]
+    club.answers[days[3]] = [slot(HARD, 'Корт №1', 9, day=days[3])]
+
+    async def presses() -> None:
+        started = [start_press(bot.day_watch.watch_button, f'watch:spartak:{day}') for day in days[:3]]
+        await asyncio.wait(started, timeout=0.05)
+        await start_press(bot.day_watch.unwatch_button, f'unwatch:{days[0]}')
+        started.append(start_press(bot.day_watch.watch_button, f'watch:spartak:{days[3]}'))
+        await asyncio.wait(started, timeout=0.05)
+        club.release.set()
+        await asyncio.gather(*started)
+
+    asyncio.run(presses())
+    assert list(storage.watches(OWNER)) == days[1:]
+    assert seen_by(storage, OWNER, days[3]) is None
+
+    assert run_round(bot, telegram) == []
+    assert seen_by(storage, OWNER, days[3]) == keys(*club.answers[days[3]])
+
+
+def test_finished_checks_free_the_limit(bot, club):
+    days = [DAY + timedelta(days=n) for n in range(5)]
+    for day in days:
+        press_watch(bot, club='spartak', day=day)
+        press_unwatch(bot, day=day)
+
+    assert club.days == days
