@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from datetime import date
 from types import SimpleNamespace
@@ -6,10 +7,12 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from telegram import Bot
 from telegram.error import Forbidden, TimedOut
+from telegram.request import HTTPXRequest
 
 from tennis_booking.bot_messages import FAILED, VenueDay, format_day
-from tennis_booking.models import Venue
+from tennis_booking.models import Club, Venue
 from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
 from tennis_booking.sources.lunda.api import LundaApi
 from tennis_booking.sources.lunda.source import LundaSource
@@ -67,6 +70,27 @@ def test_courts_of_one_club_asks_only_it(make_bot, storage, venue):
     assert replies[-1] == format_day(DAY, [VenueDay(venue, sources[venue].slots)])
 
 
+def test_courts_answer_goes_to_telegram_as_html_without_link_preview(make_bot, storage):
+    sent = []  # тела запросов sendMessage
+
+    def telegram_api(request: httpx.Request) -> httpx.Response:
+        sent.append(dict(httpx.QueryParams(request.content.decode())))
+        message = {'message_id': 1, 'date': 0, 'chat': {'id': OWNER, 'type': 'private'}}
+        return httpx.Response(200, json={'ok': True, 'result': message})
+
+    bot = Bot('1:test', request=HTTPXRequest(httpx_kwargs={'transport': httpx.MockTransport(telegram_api)}))
+    service = FakeService(slots=[slot(Club(id='hard', title='ХАРД <b>&'), 'Корт №1', 7)])
+    check = storage.add_pending(OWNER, DAY, Venue.SPARTAK)
+
+    asyncio.run(make_bot(service).day_checks._check_day(bot, check, 'Проверяю…'))
+
+    [_, answer] = sent
+    assert answer['text'] == format_day(DAY, [VenueDay(Venue.SPARTAK, service.slots)])
+    assert 'ХАРД &lt;b&gt;&amp; · ' in answer['text']
+    assert answer['parse_mode'] == 'HTML'
+    assert json.loads(answer['link_preview_options']) == {'is_disabled': True}
+
+
 def test_courts_explains_bad_date_without_calling_api(make_bot, storage):
     service = FakeService()
 
@@ -117,9 +141,9 @@ def test_day_that_passed_while_waiting_for_api_is_answered_after_every_club_fini
     send_message = chat.bot.send_message.side_effect
     lunda_busy = []  # шла ли проверка Lunda, когда уходил ответ
 
-    async def send_noting(chat_id, text):
+    async def send_noting(chat_id, text, **options):
         lunda_busy.append(lunda.active)
-        await send_message(chat_id, text)
+        await send_message(chat_id, text, **options)
 
     chat.bot.send_message.side_effect = send_noting
     asyncio.run(call)

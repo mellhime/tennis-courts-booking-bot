@@ -1,9 +1,12 @@
-"""Состояние, которое должно пережить перезапуск: пользователи, уведомления о месяцах, незавершённые проверки дня."""
+"""Состояние, которое должно пережить перезапуск: пользователи, уведомления о месяцах, незавершённые проверки дня,
+слежения за датами."""
 
+import json
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime
-from enum import StrEnum
+from enum import Enum, StrEnum, auto
 from pathlib import Path
 
 from tennis_booking.models import Venue
@@ -33,6 +36,13 @@ CREATE TABLE IF NOT EXISTS pending_checks (  -- /courts, на который е�
     chat_id INTEGER NOT NULL,
     day TEXT NOT NULL,          -- YYYY-MM-DD
     venue TEXT                  -- Venue; NULL — любой клуб
+);
+CREATE TABLE IF NOT EXISTS day_watches (  -- слежение за кортами клуба на дату; строка живёт, пока за датой следят
+    chat_id INTEGER NOT NULL,
+    venue TEXT NOT NULL,        -- Venue
+    day TEXT NOT NULL,          -- YYYY-MM-DD
+    seen TEXT,                  -- JSON-список ключей слотов, о которых человек знает; NULL — ещё не запомнили
+    PRIMARY KEY (chat_id, venue, day)
 );
 """
 TIMESTAMP = '%Y-%m-%d %H:%M:%S'
@@ -64,6 +74,18 @@ class User:
 class Delivery:
     chat_id: int
     message: str
+
+
+class WatchResult(Enum):
+    ADDED = auto()
+    EXISTS = auto()  # за датой в этих клубах уже следят
+    LIMIT = auto()  # дат под слежением уже столько, сколько можно
+
+
+@dataclass(frozen=True)
+class Watcher:
+    chat_id: int
+    seen: frozenset[str] | None  # ключи слотов, о которых человек знает; None — ещё не запомнили
 
 
 class Storage:
@@ -150,21 +172,25 @@ class Storage:
     def set_user_status(self, chat_id: int, status: UserStatus) -> None:
         """Меняет статус пользователя; чат не из users (владелец) — ничего не делает.
 
-        Заблокированному не уходят и уже поставленные уведомления; разблокировка их не возвращает.
+        Заблокированному не уходят и уже поставленные уведомления, а его слежения сняты; разблокировка не возвращает
+        ни того, ни другого.
         """
         with self._db:
             self._db.execute('UPDATE users SET status = ? WHERE chat_id = ?', (status, chat_id))
             if status is UserStatus.BLOCKED:
                 self._db.execute('DELETE FROM deliveries WHERE chat_id = ?', (chat_id,))
+                self._db.execute('DELETE FROM day_watches WHERE chat_id = ?', (chat_id,))
 
     def mark_left(self, chat_id: int) -> None:
         """Пользователь заблокировал бота. Только активный становится LEFT: заблокированный владельцем по /start не
-        вернётся."""
+        вернётся. Слежения ушедшего сняты, /start их не возвращает."""
         with self._db:
-            self._db.execute(
+            cursor = self._db.execute(
                 'UPDATE users SET status = ? WHERE chat_id = ? AND status = ?',
                 (UserStatus.LEFT, chat_id, UserStatus.ACTIVE),
             )
+            if cursor.rowcount:
+                self._db.execute('DELETE FROM day_watches WHERE chat_id = ?', (chat_id,))
 
     def users(self) -> list[User]:
         """Все пользователи в порядке прихода."""
@@ -198,6 +224,70 @@ class Storage:
     def remove_pending(self, check: PendingCheck) -> None:
         with self._db:
             self._db.execute('DELETE FROM pending_checks WHERE id = ?', (check.id,))
+
+    def watch(self, chat_id: int, day: date, venues: Collection[Venue], limit: int) -> WatchResult:
+        """Ставит слежение за датой в клубах `venues`; `limit` — сколько разных дат можно одному чату.
+
+        Клуб, добавленный к дате, за которой уже следят, новой датой не считается. Повтор не сбрасывает `seen`.
+        """
+        with self._db:
+            days = self.watches(chat_id)
+            if day not in days and len(days) >= limit:
+                return WatchResult.LIMIT
+            cursor = self._db.executemany(
+                'INSERT OR IGNORE INTO day_watches (chat_id, venue, day) VALUES (?, ?, ?)',
+                [(chat_id, venue, day.isoformat()) for venue in venues],
+            )
+        return WatchResult.ADDED if cursor.rowcount else WatchResult.EXISTS
+
+    def unwatch(self, chat_id: int, day: date) -> bool:
+        """Снимает слежение за датой во всех клубах; False — за ней и не следили."""
+        with self._db:
+            cursor = self._db.execute(
+                'DELETE FROM day_watches WHERE chat_id = ? AND day = ?', (chat_id, day.isoformat())
+            )
+        return bool(cursor.rowcount)
+
+    def watches(self, chat_id: int) -> dict[date, list[Venue]]:
+        """Даты, за которыми следит чат, по порядку и клубы каждой — в порядке Venue."""
+        rows = self._db.execute('SELECT day, venue FROM day_watches WHERE chat_id = ? ORDER BY day', (chat_id,))
+        days: dict[date, list[Venue]] = {}
+        for day, venue in rows.fetchall():
+            days.setdefault(date.fromisoformat(day), []).append(Venue(venue))
+        return {day: sorted(venues, key=list(Venue).index) for day, venues in days.items()}
+
+    def watched_days(self, venue: Venue) -> list[date]:
+        """Даты клуба, за которыми следит хоть кто-то, по порядку."""
+        rows = self._db.execute('SELECT DISTINCT day FROM day_watches WHERE venue = ? ORDER BY day', (venue,))
+        return [date.fromisoformat(day) for (day,) in rows.fetchall()]
+
+    def watchers(self, venue: Venue, day: date) -> list[Watcher]:
+        rows = self._db.execute(
+            'SELECT chat_id, seen FROM day_watches WHERE venue = ? AND day = ? ORDER BY chat_id',
+            (venue, day.isoformat()),
+        ).fetchall()
+        return [
+            Watcher(chat_id=chat_id, seen=None if seen is None else frozenset(json.loads(seen)))
+            for chat_id, seen in rows
+        ]
+
+    def is_watching(self, chat_id: int, venue: Venue, day: date) -> bool:
+        row = self._db.execute(
+            'SELECT 1 FROM day_watches WHERE chat_id = ? AND venue = ? AND day = ?', (chat_id, venue, day.isoformat())
+        ).fetchone()
+        return row is not None
+
+    def save_seen(self, chat_id: int, venue: Venue, day: date, seen: Collection[str]) -> None:
+        """Запоминает ключи слотов, о которых человек знает. Снятое слежение не возвращает."""
+        with self._db:
+            self._db.execute(
+                'UPDATE day_watches SET seen = ? WHERE chat_id = ? AND venue = ? AND day = ?',
+                (json.dumps(sorted(seen), ensure_ascii=False), chat_id, venue, day.isoformat()),
+            )
+
+    def remove_past_watches(self, today: date) -> None:
+        with self._db:
+            self._db.execute('DELETE FROM day_watches WHERE day < ?', (today.isoformat(),))
 
 
 def _month_key(month: date) -> str:

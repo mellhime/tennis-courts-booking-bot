@@ -6,7 +6,8 @@ import time
 from collections.abc import Callable
 from datetime import date, datetime
 
-from telegram import Bot, Update
+from telegram import Bot, LinkPreviewOptions, Update
+from telegram.constants import ParseMode
 from telegram.error import Forbidden
 from telegram.ext import ContextTypes
 
@@ -211,7 +212,12 @@ class DayChecks:
             log.info('/courts %s: у пользователя больше нет доступа, ответ не отправляю', check.day)
             return
         for text in texts:
-            await bot.send_message(check.chat_id, text)
+            await bot.send_message(
+                check.chat_id,
+                text,
+                parse_mode=ParseMode.HTML,
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
+            )
 
     async def _venue_day(self, venue: Venue, day: date) -> VenueDay | DayPassed:
         """Слоты площадки; любой её сбой — в её разделе, чтобы остальные площадки всё равно ответили,
