@@ -244,9 +244,6 @@ def test_watches_are_listed_by_day_and_club(storage):
         Watcher(chat_id=OWNER, seen=None),
         Watcher(chat_id=FRIEND, seen=None),
     ]
-    assert storage.is_watching(FRIEND, Venue.LUNDA, NEXT_DAY)
-    assert not storage.is_watching(FRIEND, Venue.SPARTAK, NEXT_DAY)
-    assert not storage.is_watching(OWNER, Venue.LUNDA, DAY)
 
 
 def test_watch_limit_counts_days_of_one_chat(storage):

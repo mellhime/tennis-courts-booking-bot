@@ -11,6 +11,7 @@ from telegram import Bot
 from telegram.error import Forbidden, TimedOut
 from telegram.request import HTTPXRequest
 
+from tennis_booking.bot.day_watch import watch_keyboard
 from tennis_booking.bot_messages import FAILED, VenueDay, format_day
 from tennis_booking.models import Club, Venue
 from tennis_booking.sources import ApiError, DayPassed, NotOpenYet
@@ -24,10 +25,12 @@ from tests.bot.helpers import (
     OWNER,
     STADIUM,
     USER,
+    Chat,
     FakeService,
     SlowService,
     add_users,
     any_club_answer,
+    press,
     request,
     run_job,
     send,
@@ -370,3 +373,48 @@ def test_next_courts_is_accepted_after_a_failed_check(make_bot):
     assert send(bot.day_checks.courts, OWNER, ['2026-12-12'], failures=1) == [FAILED]  # «Проверяю…» не ушло
 
     assert send(bot.day_checks.courts, OWNER, ['2026-12-13'])[-1] == any_club_answer(date(2026, 12, 13))
+
+
+@pytest.mark.parametrize(('args', 'venue'), [([], None), (['spartak'], Venue.SPARTAK), (['lunda'], Venue.LUNDA)])
+def test_answer_for_a_day_has_the_watch_button_of_the_asked_club(make_bot, args, venue):
+    chat, call = request(make_bot().day_checks.courts, OWNER, [*args, '2026-12-12'])
+
+    asyncio.run(call)
+
+    assert chat.markups == [None, watch_keyboard(venue, DAY)]  # под «Проверяю…» кнопки нет
+
+
+def test_day_button_answer_has_the_watch_button(make_bot):
+    pressed = press(make_bot().day_checks.day_button, OWNER, 'day:lunda:2026-12-12')
+
+    assert pressed.markups == [None, watch_keyboard(Venue.LUNDA, DAY)]
+
+
+def test_long_answer_has_the_watch_button_only_under_the_last_part(make_bot):
+    many = [slot(HARD, f'Корт №{n} с длинным названием', hour) for hour in range(7, 23) for n in range(1, 11)]
+    chat, call = request(make_bot(FakeService(slots=many)).day_checks.courts, OWNER, ['2026-12-12'])
+
+    asyncio.run(call)
+
+    _, *parts = chat.markups
+    assert len(parts) > 1
+    assert parts == [None] * (len(parts) - 1) + [watch_keyboard(None, DAY)]
+
+
+def test_answer_repeated_after_restart_has_the_watch_button(make_bot, storage):
+    storage.add_pending(OWNER, DAY, Venue.SPARTAK)
+    chat = Chat(OWNER)
+    context = SimpleNamespace(bot=chat.bot, job=SimpleNamespace(data=storage.pending()))
+
+    asyncio.run(make_bot().day_checks.resume_pending(context))
+
+    assert chat.markups == [None, watch_keyboard(Venue.SPARTAK, DAY)]
+
+
+def test_day_that_passed_during_the_check_has_no_watch_button(make_bot):
+    chat, call = request(make_bot(FakeService(error=DayPassed(DAY))).day_checks.courts, OWNER, ['2026-12-12'])
+
+    asyncio.run(call)
+
+    assert chat.texts[-1] == '12.12.2026 уже прошло'
+    assert chat.markups == [None, None]

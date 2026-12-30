@@ -271,12 +271,6 @@ class Storage:
             for chat_id, seen in rows
         ]
 
-    def is_watching(self, chat_id: int, venue: Venue, day: date) -> bool:
-        row = self._db.execute(
-            'SELECT 1 FROM day_watches WHERE chat_id = ? AND venue = ? AND day = ?', (chat_id, venue, day.isoformat())
-        ).fetchone()
-        return row is not None
-
     def save_seen(self, chat_id: int, venue: Venue, day: date, seen: Collection[str]) -> None:
         """Запоминает ключи слотов, о которых человек знает. Снятое слежение не возвращает."""
         with self._db:

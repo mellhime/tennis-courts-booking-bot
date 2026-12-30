@@ -1,23 +1,34 @@
-"""Слежение за датами: проверка каждые полчаса и уведомление подписчиков об освободившихся кортах."""
+"""Слежение за датами: кнопка под ответом на дату, проверка каждые полчаса и уведомление подписчиков об освободившихся
+кортах."""
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
-from telegram import Bot, LinkPreviewOptions
+from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import Forbidden, TelegramError
 from telegram.ext import ContextTypes
 
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
-from tennis_booking.bot_messages import format_new_slots, split_message
+from tennis_booking.bot.calendar_keyboard import ANY, VENUES, parse_day_button
+from tennis_booking.bot_messages import (
+    format_already_watching,
+    format_new_slots,
+    format_watch_added,
+    format_watch_limit,
+    split_message,
+)
 from tennis_booking.models import Slot, Venue
 from tennis_booking.sources import ApiError, DayPassed, NotOpenYet, Source
-from tennis_booking.storage import Storage
+from tennis_booking.storage import Storage, WatchResult
 
 DAY_WATCH_INTERVAL = timedelta(minutes=30)  # сколько запросов стоит круг — в docs/reservi.md и docs/lunda.md
+WATCHED_DAYS_LIMIT = 3  # дат на человека, владельцу тоже: один человек не должен занять очередь к клубу
+WATCH_BUTTON = rf'^watch:({VENUES}):\d{{4}}-\d{{2}}-\d{{2}}$'  # клуб и день
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +39,12 @@ def slot_key(slot: Slot) -> str:
     Ключи лежат в базе: с другим форматом все слоты под слежением покажутся новыми.
     """
     return f'{slot.court.club.id}/{slot.court.id}/{slot.starts_at:%Y-%m-%dT%H:%M}'
+
+
+def watch_keyboard(venue: Venue | None, day: date) -> InlineKeyboardMarkup:
+    """Кнопка под ответом на дату: следить за ней в клубе ответа, None — в любом."""
+    data = f'watch:{venue or ANY}:{day.isoformat()}'
+    return InlineKeyboardMarkup([[InlineKeyboardButton('Следить за кортами на эту дату', callback_data=data)]])
 
 
 class DayWatch:
@@ -44,6 +61,38 @@ class DayWatch:
         self.now = now
         self.storage = storage
         self.access = access
+
+    async def watch_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """«Следить за кортами на эту дату»: ставит слежение, отвечает и только потом запоминает свободные слоты —
+        проверка клуба не задерживает ответ.
+
+        Отвечает в чат, а не на сообщение: старое сообщение с кнопкой Telegram может прислать недоступным.
+        """
+        query = update.callback_query
+        await query.answer()
+        # После проверки доступа и до записи слежения await не ставить: заблокированный за это время получил бы его
+        if not await self.access.can_use_bot(update):
+            return
+        chat_id = update.effective_chat.id
+        venue, day = parse_day_button(query.data)
+        today = self.now().date()
+        if day < today:  # кнопка в старом сообщении
+            log.info('Слежение %s: кнопка, дата уже прошла', day)
+            await context.bot.send_message(chat_id, str(DayPassed(day)))
+            return
+        self.storage.remove_past_watches(today)  # после полуночи вчерашняя дата не должна занимать место до круга
+        venues = [venue] if venue else list(self.sources)
+        watched = self.storage.watches(chat_id).get(day, [])
+        result = self.storage.watch(chat_id, day, venues, WATCHED_DAYS_LIMIT)
+        log.info('Слежение %s %s: кнопка, %s', venue or ANY, day, result.name)
+        if result is WatchResult.LIMIT:
+            await context.bot.send_message(chat_id, format_watch_limit(WATCHED_DAYS_LIMIT))
+            return
+        if result is WatchResult.EXISTS:
+            await context.bot.send_message(chat_id, format_already_watching(day))
+            return
+        await context.bot.send_message(chat_id, format_watch_added(day, self.storage.watches(chat_id)[day]))
+        await asyncio.gather(*(self.remember(added, day) for added in venues if added not in watched))
 
     async def watch_days(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Задача на клуб `context.job.data`: круг по датам клуба под слежением. Дата — один вызов источника, сколько бы
@@ -101,6 +150,10 @@ class DayWatch:
         """
         sent = 0
         for watcher in self.storage.watchers(venue, day):
+            # Пока уведомление уходило другим, слежение сняли или поставили заново. У нового свой `seen`: пустой или
+            # свежее `slots`, и сравнение с ними дало бы ложное «освободился»
+            if watcher not in self.storage.watchers(venue, day):
+                continue
             new_slots = [slot for slot in slots if slot_key(slot) not in watcher.seen]
             if new_slots:
                 if not await self._send(bot, watcher.chat_id, venue, day, new_slots):
@@ -111,8 +164,6 @@ class DayWatch:
 
     async def _send(self, bot: Bot, chat_id: int, venue: Venue, day: date, new_slots: list[Slot]) -> bool:
         """Ушло ли уведомление целиком."""
-        if not self.storage.is_watching(chat_id, venue, day):  # снято, пока уведомление уходило другим
-            return False
         if not self.access.allowed(chat_id):
             log.info('Слежение %s %s: у подписчика нет доступа, слежения сняты', venue, day)
             self._unwatch_all(chat_id)

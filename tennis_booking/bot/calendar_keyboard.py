@@ -69,7 +69,7 @@ def parse_month_button(data: str) -> tuple[Venue | None, date, date]:
 
 
 def parse_day_button(data: str) -> tuple[Venue | None, date]:
-    """Клуб (None — любой) и день."""
+    """Клуб (None — любой) и день — из кнопки дня или «Следить за кортами на эту дату»."""
     _, club, day = data.split(':')
     return _venue(club), date.fromisoformat(day)
 

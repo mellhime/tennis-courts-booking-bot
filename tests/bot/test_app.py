@@ -276,3 +276,23 @@ def test_telegram_request_retries_broken_tls_handshake(monkeypatch):
     with pytest.raises(NetworkError, match='ConnectError'):
         asyncio.run(get_me())
     assert connections == 1 + CONNECT_RETRIES
+
+
+@pytest.mark.parametrize(
+    ('data', 'handlers'),
+    [
+        ('watch:any:2026-12-12', ['watch_button']),
+        ('watch:spartak:2026-12-12', ['watch_button']),
+        ('watch:lunda:2026-12-12', ['watch_button']),
+        ('watch:luna:2026-12-12', []),
+        ('watch:any:2026-12', []),
+    ],
+)
+def test_watch_button_goes_to_its_handler_and_does_not_block_the_bot(make_bot, data, handlers):
+    app = make_bot().application('1:test')
+    query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
+
+    found = [handler for handler in app.handlers[0] if handler.check_update(Update(1, callback_query=query))]
+
+    assert [handler.callback.__name__ for handler in found] == handlers
+    assert all(handler.block is False for handler in found)  # проверка после подписки идёт до полуминуты
