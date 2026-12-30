@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from operator import attrgetter
 from types import SimpleNamespace
 
@@ -10,10 +10,11 @@ from telegram import User as TelegramUser
 from telegram.error import BadRequest, Conflict, NetworkError, TelegramError
 
 from tennis_booking.bot.app import CONNECT_RETRIES, telegram_request
+from tennis_booking.bot.day_watch import DAY_WATCH_INTERVAL
 from tennis_booking.bot.watch import WATCH_INTERVAL
 from tennis_booking.bot_messages import FAILED
 from tennis_booking.models import Venue
-from tests.bot.helpers import DAY, JANUARY, NOW, OWNER, USER, WATCH_DAY, Chat, SlowService, send
+from tests.bot.helpers import DAY, JANUARY, NOW, OWNER, USER, WATCH_DAY, Chat, SlowService, request, send
 
 
 def test_unhandled_error_is_logged_with_traceback_and_reported_to_user(caplog, make_bot):
@@ -80,6 +81,7 @@ def test_permanent_polling_error_is_logged_with_traceback(make_bot, caplog, fail
 def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make_bot):
     app = make_bot().application('1:test')
     resume, *watches = app.job_queue.jobs()
+    watches = [watch for watch in watches if watch.name.startswith('watch_next_month')]
 
     async def start() -> list[datetime]:
         await app.job_queue.start()  # в боте — после getMe и deleteWebhook, через секунды после регистрации
@@ -98,6 +100,46 @@ def test_background_jobs_start_right_away_even_if_the_job_queue_starts_late(make
         assert job.job.misfire_grace_time is None  # опоздание не пропуск
     assert all(first <= datetime.now(UTC) for first in first_watches)
     assert all(watch.job.trigger.interval == WATCH_INTERVAL for watch in watches)
+
+
+def test_day_watch_starts_right_away_for_each_club(make_bot):
+    bot = make_bot()
+    app = bot.application('1:test')
+    rounds = [job for job in app.job_queue.jobs() if job.callback == bot.day_watch.watch_days]
+
+    async def start() -> list[datetime]:
+        await app.job_queue.start()
+        first_rounds = [job.next_t for job in rounds]
+        await app.job_queue.stop()
+        return first_rounds
+
+    first_rounds = asyncio.run(start())
+
+    assert [(job.name, job.data) for job in rounds] == [
+        ('watch_days spartak', Venue.SPARTAK),
+        ('watch_days lunda', Venue.LUNDA),
+    ]
+    assert all(first <= datetime.now(UTC) for first in first_rounds)
+    assert all(job.job.trigger.interval == DAY_WATCH_INTERVAL == timedelta(minutes=30) for job in rounds)
+    assert all(job.job.misfire_grace_time is None for job in rounds)
+
+
+@pytest.mark.parametrize('venue', list(Venue))
+def test_day_watch_shares_the_club_queue_with_courts(make_bot, storage, venue):
+    services = {Venue.SPARTAK: SlowService(now=NOW), Venue.LUNDA: SlowService(now=NOW)}
+    bot = make_bot(services[Venue.SPARTAK], services[Venue.LUNDA])
+    watched = date(2026, 12, 13)
+    storage.watch(OWNER, watched, [venue], limit=3)
+
+    async def together() -> None:
+        chat, courts = request(bot.day_checks.courts, OWNER, [venue, DAY.isoformat()])
+        watch = SimpleNamespace(bot=chat.bot, job=SimpleNamespace(data=venue))
+        await asyncio.gather(courts, bot.day_watch.watch_days(watch))
+
+    asyncio.run(together())
+
+    assert sorted(services[venue].days) == [DAY, watched]
+    assert services[venue].max_active == 1
 
 
 def test_restart_repeats_only_checks_interrupted_before_the_start(make_bot, storage):

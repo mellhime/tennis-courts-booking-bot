@@ -17,6 +17,7 @@ from tennis_booking.bot_messages import (
     format_day,
     format_lunda_open,
     format_month_open,
+    format_new_slots,
     format_status,
     format_users,
     parse_courts,
@@ -135,6 +136,28 @@ def test_format_month_open():
 
 def test_format_lunda_open():
     assert format_lunda_open(JANUARY, date(2027, 1, 31)) == 'Связист: открылась запись на 01.2027 — до 31.01.'
+
+
+def test_format_new_slots_groups_them_like_courts():
+    slots = [slot(CLAY, 'Корт №2', 7, 3600), slot(HARD, 'Корт №1', 8), slot(CLAY, 'Корт №1', 22, 2900)]
+
+    text = format_new_slots(Venue.SPARTAK, DAY, slots)
+
+    header, sections = text.split('\n', 1)
+    assert header == 'Спартак, 12.12 (сб): освободились корты'
+    assert format_day(DAY, [VenueDay(Venue.SPARTAK, slots)]).endswith(f'свободных слотов: 3\n{sections}')
+    assert sections.count('>Забронировать</a>') == 2
+
+
+def test_format_new_slots_escapes_club_titles_and_has_no_link_for_lunda():
+    club = Club(id='stadium', title='Корты <b>&')
+
+    assert format_new_slots(Venue.LUNDA, DAY, [slot(club, 'Крытые <одиночные>', 8, 2500)]) == (
+        'Связист, 12.12 (сб): освободились корты\n'
+        '\n'
+        'Корты &lt;b&gt;&amp; · до N человек\n'
+        '08:00  Крытые &lt;одиночные&gt; — 2500₽'
+    )
 
 
 def test_split_message_keeps_lines_and_limit():
