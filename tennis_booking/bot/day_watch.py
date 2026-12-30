@@ -147,18 +147,22 @@ class DayWatch:
         """Пишет каждому подписчику о слотах, которых нет в его `seen`; возвращает, сколько уведомлений ушло.
 
         Пока уведомление не ушло, `seen` прежний: следующий круг напишет о тех слотах, которые ещё свободны.
+
+        Пока сообщение уходит — другому или ему самому, — слежение могут снять и поставить заново. У нового свой `seen`:
+        пустой или свежее `slots`. Поэтому строка сверяется и перед сравнением, и перед записью — иначе уже свободный
+        при подписке слот показался бы освободившимся.
         """
         sent = 0
         for watcher in self.storage.watchers(venue, day):
-            # Пока уведомление уходило другим, слежение сняли или поставили заново. У нового свой `seen`: пустой или
-            # свежее `slots`, и сравнение с ними дало бы ложное «освободился»
-            if watcher not in self.storage.watchers(venue, day):
+            if self.storage.watcher(watcher.chat_id, venue, day) != watcher:
                 continue
             new_slots = [slot for slot in slots if slot_key(slot) not in watcher.seen]
             if new_slots:
                 if not await self._send(bot, watcher.chat_id, venue, day, new_slots):
                     continue
                 sent += 1
+                if self.storage.watcher(watcher.chat_id, venue, day) != watcher:
+                    continue
             self._save_seen(watcher.chat_id, venue, day, slots)
         return sent
 

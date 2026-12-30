@@ -470,6 +470,31 @@ def test_round_does_not_replace_what_a_watch_set_again_has_already_remembered(bo
     assert seen_by(storage, second) == keys(MORNING, EVENING)
 
 
+@pytest.mark.parametrize('remembered', [True, False])  # успела ли проверка после подписки до конца отправки
+def test_watch_set_again_while_its_own_notification_is_being_sent_starts_silently(
+    bot, club, telegram, storage, caplog, remembered
+):
+    follow(storage, OWNER, seen=[])
+    club.answers[DAY] = [MORNING]
+    deliver = telegram.send_message
+
+    async def send_slowly(*args: object, **options: object) -> None:
+        club.answers[DAY] = [MORNING, NOON]  # NOON освободился до новой подписки: человек видит его в ответе
+        resubscribe(storage, OWNER)
+        if remembered:
+            await bot.day_watch.remember(Venue.SPARTAK, DAY)
+        await deliver(*args, **options)
+
+    telegram.send_message = send_slowly
+    assert run_round(bot, telegram) == [(OWNER, news(MORNING))]
+    assert seen_by(storage, OWNER) == (keys(MORNING, NOON) if remembered else None)
+    telegram.send_message = deliver
+
+    assert run_round(bot, telegram) == []  # новых кортов нет
+    assert seen_by(storage, OWNER) == keys(MORNING, NOON)
+    assert errors_in(caplog) == []
+
+
 def test_watch_keyboard_carries_the_club_and_the_day():
     [[button]] = watch_keyboard(Venue.LUNDA, DAY).inline_keyboard
     assert (button.text, button.callback_data) == ('Следить за кортами на эту дату', 'watch:lunda:2026-12-12')

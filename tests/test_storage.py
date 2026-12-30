@@ -246,6 +246,18 @@ def test_watches_are_listed_by_day_and_club(storage):
     ]
 
 
+def test_watcher_is_one_watch_of_one_chat(storage):
+    storage.watch(FRIEND, DAY, list(Venue), LIMIT)
+    storage.watch(OWNER, DAY, [Venue.SPARTAK], LIMIT)
+    storage.save_seen(FRIEND, Venue.SPARTAK, DAY, ['hard/1'])
+
+    assert storage.watcher(FRIEND, Venue.SPARTAK, DAY) == Watcher(chat_id=FRIEND, seen=frozenset({'hard/1'}))
+    assert storage.watcher(FRIEND, Venue.LUNDA, DAY) == Watcher(chat_id=FRIEND, seen=None)
+    assert storage.watcher(OWNER, Venue.SPARTAK, DAY) == Watcher(chat_id=OWNER, seen=None)
+    assert storage.watcher(OWNER, Venue.LUNDA, DAY) is None
+    assert storage.watcher(FRIEND, Venue.SPARTAK, NEXT_DAY) is None
+
+
 def test_watch_limit_counts_days_of_one_chat(storage):
     storage.watch(FRIEND, DAY, list(Venue), limit=2)  # два клуба — одна дата
 
