@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -9,7 +10,7 @@ import pytest
 from telegram.error import Forbidden, TimedOut
 
 from tennis_booking.bot.app import CourtsBot
-from tennis_booking.bot.day_watch import slot_key, watch_keyboard
+from tennis_booking.bot.day_watch import slot_key, unwatch_keyboard, watch_keyboard
 from tennis_booking.bot_messages import (
     DENIED,
     TELEGRAM_LIMIT,
@@ -639,3 +640,170 @@ def test_user_blocked_while_the_press_is_handled_gets_no_watch(bot, club, storag
     assert pressed.texts == [DENIED]
     assert storage.watches(user) == {}
     assert club.days == []
+
+
+def test_unwatch_keyboard_has_a_button_per_day():
+    buttons = [
+        [(button.text, button.callback_data) for button in row]
+        for row in unwatch_keyboard([DAY, date(2027, 1, 5)]).inline_keyboard
+    ]
+    assert buttons == [
+        [('Не следить за 12.12', 'unwatch:2026-12-12')],
+        [('Не следить за 05.01', 'unwatch:2027-01-05')],
+    ]
+
+
+def press_unwatch(bot: CourtsBot, chat_id: int = OWNER, day: date = DAY) -> Press:
+    return press(bot.day_watch.unwatch_button, chat_id, f'unwatch:{day.isoformat()}')
+
+
+def test_confirmation_and_already_watching_have_the_unwatch_button(bot):
+    assert press_watch(bot).markups == [unwatch_keyboard([DAY])]
+    assert press_watch(bot).markups == [unwatch_keyboard([DAY])]  # «Уже слежу»
+
+
+def test_refusals_to_watch_have_no_unwatch_button(bot):
+    for n in range(3):
+        press_watch(bot, day=DAY + timedelta(days=n))
+
+    assert press_watch(bot, day=DAY + timedelta(days=3)).markups == [None]  # лимит
+    assert press_watch(bot, day=NOW.date() - timedelta(days=1)).markups == [None]  # дата прошла
+
+
+def test_notification_has_the_unwatch_button(bot, club, telegram, storage):
+    follow(storage, OWNER, seen=[])
+    club.answers[DAY] = [MORNING]
+
+    run_round(bot, telegram)
+
+    assert [options['reply_markup'] for options in telegram.options] == [unwatch_keyboard([DAY])]
+
+
+def test_long_notification_has_the_unwatch_button_only_under_the_last_part(bot, club, telegram, storage):
+    follow(storage, OWNER, seen=[])
+    club.answers[DAY] = [
+        slot(HARD, f'Корт №{n} с длинным названием', hour) for hour in range(7, 23) for n in range(1, 11)
+    ]
+
+    run_round(bot, telegram)
+
+    markups = [options['reply_markup'] for options in telegram.options]
+    assert len(markups) > 1
+    assert markups == [None] * (len(markups) - 1) + [unwatch_keyboard([DAY])]
+
+
+def test_unwatch_button_removes_the_day_in_all_clubs_and_only_it(bot, club, storage):
+    [other] = add_users(storage, UserStatus.ACTIVE)
+    for chat_id in (OWNER, other):
+        for day in (DAY, NEXT_DAY):
+            storage.watch(chat_id, day, list(Venue), limit=3)
+
+    pressed = press_unwatch(bot)
+
+    assert pressed.texts == ['Больше не слежу за 12.12.']
+    assert pressed.answered == 1
+    assert storage.watches(OWNER) == {NEXT_DAY: list(Venue)}
+    assert storage.watches(other) == {DAY: list(Venue), NEXT_DAY: list(Venue)}
+    assert club.days == []
+
+
+def test_second_unwatch_press_says_the_day_is_not_watched(bot, storage):
+    follow(storage, OWNER, seen=[])
+    press_unwatch(bot)
+
+    pressed = press_unwatch(bot)
+
+    assert pressed.texts == ['Уже не слежу за 12.12.']
+    assert pressed.answered == 1
+
+
+def test_unwatch_button_of_a_blocked_user_is_refused(bot, storage):
+    [user] = add_users(storage, UserStatus.BLOCKED)
+
+    assert press_unwatch(bot, user).texts == [DENIED]
+
+
+def test_nothing_is_sent_after_the_unwatch_button(bot, club, telegram, storage):
+    follow(storage, OWNER, seen=[])
+    club.answers[DAY] = [MORNING]
+
+    press_unwatch(bot)
+
+    assert run_round(bot, telegram) == []
+    assert club.days == []  # за датой больше никто не следит — клуб не спрашиваем
+
+
+class HeldClub(Club):
+    """Клуб, который не отвечает, пока не вызван `release.set()`; `asked` — первый запрос дошёл."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked = threading.Event()
+        self.release = threading.Event()
+
+    def slots_on(self, day: date) -> list[Slot]:
+        slots = super().slots_on(day)
+        self.asked.set()
+        assert self.release.wait(timeout=5)
+        return slots
+
+
+def start_press(handler, data: str) -> asyncio.Task:
+    """Нажатие в уже идущем event loop: можно нажать ещё раз, пока прошлое не обработано."""
+    pressed = Press(OWNER, data)
+    update = SimpleNamespace(effective_chat=pressed.chat, effective_message=None, callback_query=pressed.query)
+    return asyncio.create_task(handler(update, SimpleNamespace(bot=pressed.bot)))
+
+
+def test_watching_again_during_the_check_does_not_queue_another_one(make_bot, storage):
+    club = HeldClub()
+    club.answers[DAY] = [MORNING]
+    bot = make_bot(club)
+
+    async def around() -> None:
+        first = start_press(bot.day_watch.watch_button, 'watch:spartak:2026-12-12')
+        assert await asyncio.to_thread(club.asked.wait, 5)
+        again = []
+        for _ in range(3):
+            await start_press(bot.day_watch.unwatch_button, 'unwatch:2026-12-12')
+            assert storage.watches(OWNER) == {}
+            again.append(start_press(bot.day_watch.watch_button, 'watch:spartak:2026-12-12'))
+            await asyncio.wait(again, timeout=0.2)  # лишняя проверка встала бы здесь в очередь
+        club.release.set()
+        await asyncio.gather(first, *again)
+
+    asyncio.run(around())
+
+    assert club.days == [DAY]
+    assert seen_by(storage, OWNER) == keys(MORNING)  # запомнила первая проверка
+
+
+def test_check_in_progress_does_not_hold_other_days_and_clubs(make_bot, storage):
+    spartak, lunda = HeldClub(), Club()
+    bot = make_bot(spartak, lunda)
+
+    async def together() -> None:
+        first = start_press(bot.day_watch.watch_button, 'watch:spartak:2026-12-12')
+        assert await asyncio.to_thread(spartak.asked.wait, 5)
+        others = [
+            start_press(bot.day_watch.watch_button, 'watch:lunda:2026-12-12'),
+            start_press(bot.day_watch.watch_button, 'watch:spartak:2026-12-13'),
+        ]
+        await asyncio.wait(others, timeout=0.2)
+        spartak.release.set()
+        await asyncio.gather(first, *others)
+
+    asyncio.run(together())
+
+    assert (spartak.days, lunda.days) == ([DAY, NEXT_DAY], [DAY])
+
+
+def test_watching_again_after_the_check_remembers_anew(bot, club, storage):
+    press_watch(bot, club='spartak')
+    press_unwatch(bot)
+    club.answers[DAY] = [MORNING]
+
+    press_watch(bot, club='spartak')
+
+    assert club.days == [DAY, DAY]
+    assert seen_by(storage, OWNER) == keys(MORNING)

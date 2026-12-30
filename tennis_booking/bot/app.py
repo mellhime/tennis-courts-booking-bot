@@ -17,7 +17,7 @@ from tennis_booking.bot.access import USER_BUTTON, USERS_PAGE_BUTTON, Access
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot.calendar_keyboard import DAY_BUTTON, MONTH_BUTTON, NOOP, PICK_BUTTON
 from tennis_booking.bot.courts import DayChecks
-from tennis_booking.bot.day_watch import DAY_WATCH_INTERVAL, WATCH_BUTTON, DayWatch
+from tennis_booking.bot.day_watch import DAY_WATCH_INTERVAL, UNWATCH_BUTTON, WATCH_BUTTON, DayWatch
 from tennis_booking.bot.menu import CLUB_BUTTONS, STATUS
 from tennis_booking.bot.watch import WATCH_INTERVAL, MonthWatch
 from tennis_booking.bot_messages import FAILED
@@ -95,6 +95,7 @@ class CourtsBot:
         app.add_handler(CallbackQueryHandler(self.day_checks.day_button, pattern=DAY_BUTTON, block=False))
         app.add_handler(CallbackQueryHandler(self.day_checks.pick_button, pattern=PICK_BUTTON, block=False))
         app.add_handler(CallbackQueryHandler(self.day_watch.watch_button, pattern=WATCH_BUTTON, block=False))
+        app.add_handler(CallbackQueryHandler(self.day_watch.unwatch_button, pattern=UNWATCH_BUTTON))
         app.add_handler(CallbackQueryHandler(answer_quietly, pattern=f'^{NOOP}$'))
         app.add_handler(MessageHandler(new, self.access.help))  # /help и любое другое сообщение
         app.add_error_handler(self.on_error)

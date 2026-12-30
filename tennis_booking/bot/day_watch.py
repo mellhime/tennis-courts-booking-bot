@@ -1,10 +1,10 @@
-"""Слежение за датами: кнопка под ответом на дату, проверка каждые полчаса и уведомление подписчиков об освободившихся
-кортах."""
+"""Слежение за датами: кнопки «Следить» и «Не следить», проверка каждые полчаса и уведомление подписчиков об
+освободившихся кортах."""
 
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
 
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
@@ -18,6 +18,8 @@ from tennis_booking.bot.calendar_keyboard import ANY, VENUES, parse_day_button
 from tennis_booking.bot_messages import (
     format_already_watching,
     format_new_slots,
+    format_not_watching,
+    format_unwatched,
     format_watch_added,
     format_watch_limit,
     split_message,
@@ -29,6 +31,7 @@ from tennis_booking.storage import Storage, WatchResult
 DAY_WATCH_INTERVAL = timedelta(minutes=30)  # сколько запросов стоит круг — в docs/reservi.md и docs/lunda.md
 WATCHED_DAYS_LIMIT = 3  # дат на человека, владельцу тоже: один человек не должен занять очередь к клубу
 WATCH_BUTTON = rf'^watch:({VENUES}):\d{{4}}-\d{{2}}-\d{{2}}$'  # клуб и день
+UNWATCH_BUTTON = r'^unwatch:\d{4}-\d{2}-\d{2}$'  # день; снимается во всех клубах
 
 log = logging.getLogger(__name__)
 
@@ -47,8 +50,18 @@ def watch_keyboard(venue: Venue | None, day: date) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[InlineKeyboardButton('Следить за кортами на эту дату', callback_data=data)]])
 
 
+def unwatch_keyboard(days: Iterable[date]) -> InlineKeyboardMarkup:
+    """Кнопки «Не следить», по одной на дату."""
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton(f'Не следить за {day:%d.%m}', callback_data=f'unwatch:{day.isoformat()}')]
+            for day in days
+        ]
+    )
+
+
 class DayWatch:
-    """Всё состояние — в Storage: после перезапуска круг сравнивает с тем, о чём человек знал до остановки."""
+    """Слежения — в Storage: после перезапуска круг сравнивает с тем, о чём человек знал до остановки."""
 
     def __init__(
         self,
@@ -61,6 +74,7 @@ class DayWatch:
         self.now = now
         self.storage = storage
         self.access = access
+        self.remembering: set[tuple[Venue, date]] = set()  # проверки после подписки, которые сейчас идут
 
     async def watch_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """«Следить за кортами на эту дату»: ставит слежение, отвечает и только потом запоминает свободные слоты —
@@ -89,10 +103,23 @@ class DayWatch:
             await context.bot.send_message(chat_id, format_watch_limit(WATCHED_DAYS_LIMIT))
             return
         if result is WatchResult.EXISTS:
-            await context.bot.send_message(chat_id, format_already_watching(day))
+            await context.bot.send_message(chat_id, format_already_watching(day), reply_markup=unwatch_keyboard([day]))
             return
-        await context.bot.send_message(chat_id, format_watch_added(day, self.storage.watches(chat_id)[day]))
+        text = format_watch_added(day, self.storage.watches(chat_id)[day])
+        await context.bot.send_message(chat_id, text, reply_markup=unwatch_keyboard([day]))
         await asyncio.gather(*(self.remember(added, day) for added in venues if added not in watched))
+
+    async def unwatch_button(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """«Не следить за ДД.ММ»: снимает дату во всех клубах. Отвечает в чат по той же причине, что watch_button."""
+        query = update.callback_query
+        await query.answer()
+        if not await self.access.can_use_bot(update):
+            return
+        chat_id = update.effective_chat.id
+        day = date.fromisoformat(query.data.removeprefix('unwatch:'))
+        removed = self.storage.unwatch(chat_id, day)
+        log.info('Слежение %s: кнопка «Не следить», %s', day, 'снято' if removed else 'уже не следит')
+        await context.bot.send_message(chat_id, format_unwatched(day) if removed else format_not_watching(day))
 
     async def watch_days(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Задача на клуб `context.job.data`: круг по датам клуба под слежением. Дата — один вызов источника, сколько бы
@@ -115,8 +142,19 @@ class DayWatch:
 
     async def remember(self, venue: Venue, day: date) -> None:
         """Проверка сразу после подписки: запоминает свободные слоты новым подписчикам даты и никому не пишет. Не
-        удалась — запомнит ближайший удачный круг."""
-        await self._check(venue, day)
+        удалась — запомнит ближайший удачный круг.
+
+        Пока такая проверка идёт или ждёт очереди к клубу, вторая не ставится: первая запомнит слоты и тем, кто
+        подписался после её начала. Иначе «Не следить» и «Следить» по кругу забили бы очередь.
+        """
+        check = (venue, day)
+        if check in self.remembering:
+            return
+        self.remembering.add(check)
+        try:
+            await self._check(venue, day)
+        finally:
+            self.remembering.remove(check)
 
     async def _check(self, venue: Venue, day: date) -> list[Slot] | None:
         """Свободные слоты даты; тем, у кого `seen` ещё пуст (NULL), сразу их запоминает.
@@ -173,12 +211,14 @@ class DayWatch:
             self._unwatch_all(chat_id)
             return False
         try:
-            for text in split_message(format_new_slots(venue, day, new_slots)):
+            texts = split_message(format_new_slots(venue, day, new_slots))
+            for number, text in enumerate(texts, start=1):
                 await bot.send_message(
                     chat_id,
                     text,
                     parse_mode=ParseMode.HTML,
                     link_preview_options=LinkPreviewOptions(is_disabled=True),
+                    reply_markup=unwatch_keyboard([day]) if number == len(texts) else None,
                 )
         except Forbidden:
             log.info('Слежение %s %s: подписчик заблокировал бота', venue, day)
