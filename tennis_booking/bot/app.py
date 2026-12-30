@@ -17,6 +17,7 @@ from tennis_booking.bot.access import USER_BUTTON, USERS_PAGE_BUTTON, Access
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot.calendar_keyboard import DAY_BUTTON, MONTH_BUTTON, NOOP, PICK_BUTTON
 from tennis_booking.bot.courts import DayChecks
+from tennis_booking.bot.day_watch import DAY_WATCH_INTERVAL, DayWatch
 from tennis_booking.bot.menu import CLUB_BUTTONS, STATUS
 from tennis_booking.bot.watch import WATCH_INTERVAL, MonthWatch
 from tennis_booking.bot_messages import FAILED
@@ -56,12 +57,13 @@ class CourtsBot:
         now: Callable[[], datetime] = moscow_now,
     ) -> None:
         self.storage = storage  # только из потока event loop: соединение sqlite3 привязано к потоку
-        # Очередь на источник: проверки дня и месяца не идут к reservi одновременно, а Lunda отвечает за секунды и
-        # не ждёт полуминутной проверки «Спартака»
+        # Очередь на источник: проверки дня, месяца и дат под слежением не идут к reservi одновременно, а Lunda отвечает
+        # за секунды и не ждёт полуминутной проверки «Спартака»
         reservi_api = ApiQueue()
         self.access = Access(now, storage, owner_chat_id)
         sources = {Venue.SPARTAK: (reservi, reservi_api), Venue.LUNDA: (lunda, ApiQueue())}
         self.day_checks = DayChecks(sources, now, storage, self.access)
+        self.day_watch = DayWatch(sources, now, storage, self.access)
         self.watch = MonthWatch(reservi, lunda, now, storage, self.access, reservi_api)
 
     def application(self, token: str) -> Application:
@@ -101,15 +103,17 @@ class CourtsBot:
         jobs.scheduler.configure(job_defaults={'misfire_grace_time': None}, **jobs.scheduler_configuration)
         # Список до старта polling: иначе /courts из очереди Telegram попал бы и в повтор — ответ пришёл бы дважды
         jobs.run_once(self.day_checks.resume_pending, when=0, data=self.storage.pending())  # в фоне — polling не ждёт
-        # Не first=0: интервал отсчитывается от регистрации, и первый запуск ушёл бы на час
-        for venue in Venue:
-            jobs.run_repeating(
-                self.watch.watch_next_month,
-                interval=WATCH_INTERVAL,
-                data=venue,
-                name=f'watch_next_month {venue}',
-                job_kwargs={'next_run_time': datetime.now(UTC)},
-            )
+        # Не first=0: интервал отсчитывается от регистрации, и первый запуск ушёл бы на целый интервал
+        watches = ((self.watch.watch_next_month, WATCH_INTERVAL), (self.day_watch.watch_days, DAY_WATCH_INTERVAL))
+        for watch, interval in watches:
+            for venue in Venue:
+                jobs.run_repeating(
+                    watch,
+                    interval=interval,
+                    data=venue,
+                    name=f'{watch.__name__} {venue}',
+                    job_kwargs={'next_run_time': datetime.now(UTC)},
+                )
         return app
 
     async def on_error(self, update: object, context: ContextTypes.DEFAULT_TYPE) -> None:

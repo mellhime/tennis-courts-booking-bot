@@ -12,7 +12,7 @@ ExecStart=/opt/courts-bot/.venv/bin/courts-bot
 Restart=always
 RestartSec=10
 # По SIGTERM бот дожидается идущих проверок (до ~6 мин). Не ждём: прерванный /courts останется в pending_checks
-# и повторится после старта, проверка месяца — тоже сразу после старта.
+# и повторится после старта, проверка месяца и круг слежения за датами — тоже сразу после старта.
 TimeoutStopSec=30
 # База — только для пользователя бота: в pending_checks бывают Telegram ID
 UMask=0077

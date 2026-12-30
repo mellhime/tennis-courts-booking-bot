@@ -1,5 +1,5 @@
-"""Тексты бота: справка и отказы, разбор /courts, слоты дня по клубам, /status, сбои проверок. Без Telegram и без
-состояния."""
+"""Тексты бота: справка и отказы, разбор /courts, слоты дня по клубам, освободившиеся корты, /status, сбои проверок.
+Без Telegram и без состояния."""
 
 import math
 import string
@@ -134,11 +134,7 @@ def format_day(day: date, venues: list[VenueDay]) -> str:
 
 
 def format_venue_day(day: date, result: VenueDay) -> str:
-    """Раздел площадки в разметке HTML: слоты по клубам, у клуба — его тариф, а в «Спартаке» ещё ссылка на запись;
-    внутри клуба — в порядке `slots` (по времени).
-
-    Тег открывается и закрывается в одной строке: split_message режет текст между строками.
-    """
+    """Раздел площадки в разметке HTML."""
     title = VENUE_TITLES[result.venue]
     if result.failed:
         return f'{title}: не удалось получить расписание, попробуй позже.'
@@ -146,17 +142,31 @@ def format_venue_day(day: date, result: VenueDay) -> str:
         return f'{title}: запись пока не открыта дальше {result.closed_after:%d.%m.%Y}.'
     if not result.slots:
         return f'{title}: свободных кортов нет — {NO_SLOTS[result.venue]}.'
+    return '\n'.join([f'{title}, свободных слотов: {len(result.slots)}', *_slot_lines(result.venue, day, result.slots)])
+
+
+def format_new_slots(venue: Venue, day: date, slots: list[Slot]) -> str:
+    """Уведомление слежения за датой в разметке HTML: `slots` — только освободившиеся."""
+    return '\n'.join([f'{VENUE_TITLES[venue]}, {day_title(day)}: освободились корты', *_slot_lines(venue, day, slots)])
+
+
+def _slot_lines(venue: Venue, day: date, slots: list[Slot]) -> list[str]:
+    """Строки слотов в разметке HTML: по клубам, у клуба — его тариф, а в «Спартаке» ещё ссылка на запись; внутри
+    клуба — в порядке `slots` (по времени). Перед каждым клубом — пустая строка.
+
+    Тег открывается и закрывается в одной строке: split_message режет текст между строками.
+    """
     by_club: dict[str, list[Slot]] = {}
-    for slot in result.slots:
+    for slot in slots:
         by_club.setdefault(slot.court.club.title, []).append(slot)
-    lines = [f'{title}, свободных слотов: {len(result.slots)}']
+    lines: list[str] = []
     for club, club_slots in sorted(by_club.items()):
         court = club_slots[0].court
         lines += ['', escape(f'{club} · {court.service.title}')]
-        if result.venue is Venue.SPARTAK:
+        if venue is Venue.SPARTAK:
             lines.append(f'<a href="{escape(booking_url(court, day))}">Забронировать</a>')
         lines += [escape(f'{slot.starts_at:%H:%M}  {slot.court.title} — {slot.price}₽') for slot in club_slots]
-    return '\n'.join(lines)
+    return lines
 
 
 def split_message(text: str) -> list[str]:
