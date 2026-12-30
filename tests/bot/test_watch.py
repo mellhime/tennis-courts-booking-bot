@@ -4,6 +4,7 @@ from datetime import date
 import pytest
 from telegram.error import Forbidden, TimedOut
 
+from tennis_booking.bot.day_watch import unwatch_keyboard
 from tennis_booking.bot.watch import WATCH_INTERVAL, month_to_watch
 from tennis_booking.bot_messages import (
     ClubWatch,
@@ -28,6 +29,7 @@ from tests.bot.helpers import (
     FakeService,
     Recipients,
     add_users,
+    request,
     run_job,
     send,
     slot,
@@ -387,3 +389,52 @@ def test_secret_is_masked_in_the_report_and_in_status(make_bot, monkeypatch):
     assert texts[-1] == failing(3, error='ключ *** не подошёл')
     [status] = send(bot.watch.status, OWNER)
     assert 'не удалась: ключ *** не подошёл\n' in status
+
+
+def ask_status(bot, chat_id: int) -> Chat:
+    chat, call = request(bot.watch.status, chat_id)
+    asyncio.run(call)
+    return chat
+
+
+NOT_CHECKED = (
+    'Запись на 01.2027:\n'
+    'Спартак: проверяю раз в час, результата ещё нет.\n'
+    'Связист: проверяю раз в час, результата ещё нет.'
+)
+
+
+def test_status_lists_own_watched_days_with_unwatch_buttons(make_bot, storage):
+    [user, other] = add_users(storage, UserStatus.ACTIVE, UserStatus.ACTIVE)
+    later, sooner = date(2027, 1, 15), date(2026, 12, 25)
+    storage.watch(user, later, [Venue.LUNDA, Venue.SPARTAK], limit=3)
+    storage.watch(user, sooner, [Venue.LUNDA], limit=3)
+    storage.watch(other, date(2026, 12, 30), [Venue.SPARTAK], limit=3)
+    bot = make_bot(FakeService(now=WATCH_DAY))
+
+    chat = ask_status(bot, user)
+
+    assert chat.texts == [f'{NOT_CHECKED}\n\nСлежу за датами:\n25.12 (пт) — Связист\n15.01 (пт) — Спартак, Связист']
+    assert chat.markups == [unwatch_keyboard([sooner, later])]
+
+
+def test_status_without_own_watches_has_no_block_and_no_buttons(make_bot, storage):
+    [user] = add_users(storage, UserStatus.ACTIVE)
+    storage.watch(user, date(2026, 12, 30), [Venue.SPARTAK], limit=3)
+    bot = make_bot(FakeService(now=WATCH_DAY))
+
+    chat = ask_status(bot, OWNER)  # чужие слежения не видит и владелец
+
+    assert chat.texts == [NOT_CHECKED]
+    assert chat.markups == [None]
+
+
+def test_status_after_midnight_does_not_show_yesterday(make_bot, storage):
+    for day in (date(2026, 12, 19), WATCH_DAY.date()):  # круг после полуночи ещё не прошёл
+        storage.watch(OWNER, day, [Venue.SPARTAK], limit=3)
+    bot = make_bot(FakeService(now=WATCH_DAY))
+
+    chat = ask_status(bot, OWNER)
+
+    assert chat.texts == [f'{NOT_CHECKED}\n\nСлежу за датами:\n20.12 (вс) — Спартак']
+    assert chat.markups == [unwatch_keyboard([WATCH_DAY.date()])]

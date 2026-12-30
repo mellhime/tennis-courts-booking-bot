@@ -296,3 +296,18 @@ def test_watch_button_goes_to_its_handler_and_does_not_block_the_bot(make_bot, d
 
     assert [handler.callback.__name__ for handler in found] == handlers
     assert all(handler.block is False for handler in found)  # проверка после подписки идёт до полуминуты
+
+
+@pytest.mark.parametrize(
+    ('data', 'handlers'),
+    [
+        ('unwatch:2026-12-12', ['unwatch_button']),  # и не «Следить»
+        ('unwatch:any:2026-12-12', []),
+        ('unwatch:2026-12', []),
+    ],
+)
+def test_unwatch_button_goes_to_its_handler(make_bot, data, handlers):
+    app = make_bot().application('1:test')
+    query = CallbackQuery('1', TelegramUser(OWNER, 'Владелец', is_bot=False), 'chat', data=data)
+
+    assert [handler.__name__ for handler in callbacks(app, Update(1, callback_query=query))] == handlers

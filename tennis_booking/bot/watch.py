@@ -15,6 +15,7 @@ from telegram.ext import ContextTypes
 from tennis_booking.bot.access import Access
 from tennis_booking.bot.api_queue import ApiQueue
 from tennis_booking.bot.calendar_keyboard import pick_date_keyboard
+from tennis_booking.bot.day_watch import unwatch_keyboard
 from tennis_booking.bot_messages import (
     ClubWatch,
     WatchAttempt,
@@ -70,8 +71,11 @@ class MonthWatch:
         if not await self.access.can_use_bot(update):
             return
         log.info('/status')
-        month = month_to_watch(self.now().date())
+        today = self.now().date()
+        month = month_to_watch(today)
         chat_id = update.effective_chat.id
+        self.storage.remove_past_watches(today)  # после полуночи вчерашней даты в списке быть не должно и до круга
+        watches = self.storage.watches(chat_id)
         clubs = [
             ClubWatch(
                 venue=venue,
@@ -82,7 +86,9 @@ class MonthWatch:
             for venue in Venue
         ]
         details = chat_id == self.access.owner_chat_id
-        await update.effective_message.reply_text(format_status(month, clubs, details))
+        await update.effective_message.reply_text(
+            format_status(month, clubs, details, watches), reply_markup=unwatch_keyboard(watches) if watches else None
+        )
 
     async def watch_next_month(self, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Задача на клуб `context.job.data`: когда запись на следующий месяц открылась — один раз уведомляет каждого

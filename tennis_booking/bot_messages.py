@@ -27,7 +27,7 @@ HELP = (
     'следующий месяц в обоих клубах и пишу, когда открылась запись.\n\n'
     'Кнопки внизу:\n'
     '«Спартак», «Связист» или «Любой клуб» — календарь, в нём выбери дату. Ответ — обычно до полуминуты.\n'
-    '«Статус» — открылась ли запись на следующий месяц и чем кончилась последняя проверка.\n'
+    '«Статус» — открылась ли запись на следующий месяц, чем кончилась последняя проверка и за какими датами слежу.\n'
     '«Справка» — эта справка.\n\n'
     'Под ответом на дату — «Следить за кортами на эту дату»: проверяю её раз в полчаса и пишу, когда освободится корт.'
 )
@@ -154,9 +154,8 @@ def format_new_slots(venue: Venue, day: date, slots: list[Slot]) -> str:
 
 def format_watch_added(day: date, venues: list[Venue]) -> str:
     """Подтверждение слежения: `venues` — все клубы, за которыми человек теперь следит на эту дату."""
-    clubs = ', '.join(VENUE_TITLES[venue] for venue in venues)
     return (
-        f'Слежу за кортами на {day_title(day)}: {clubs}. Напишу, когда освободится корт. '
+        f'Слежу за кортами на {day_title(day)}: {_venue_titles(venues)}. Напишу, когда освободится корт. '
         f'Слежение кончится после {day:%d.%m}.'
     )
 
@@ -165,8 +164,20 @@ def format_already_watching(day: date) -> str:
     return f'Уже слежу за {day:%d.%m}.'
 
 
+def format_unwatched(day: date) -> str:
+    return f'Больше не слежу за {day:%d.%m}.'
+
+
+def format_not_watching(day: date) -> str:
+    return f'Уже не слежу за {day:%d.%m}.'
+
+
 def format_watch_limit(limit: int) -> str:
     return f'Слежу уже за {limit} датами — больше нельзя. Снять слежение можно в «Статусе».'
+
+
+def _venue_titles(venues: list[Venue]) -> str:
+    return ', '.join(VENUE_TITLES[venue] for venue in venues)
 
 
 def _slot_lines(venue: Venue, day: date, slots: list[Slot]) -> list[str]:
@@ -224,8 +235,11 @@ def format_checks_recovered(venue: Venue) -> str:
     return f'{VENUE_TITLES[venue]}: проверка записи снова проходит.'
 
 
-def format_status(month: date, clubs: list[ClubWatch], details: bool) -> str:
-    """Ответ /status: `month` — что проверяется, по строке на клуб; `details` — с подробностями сбоя, для владельца."""
+def format_status(
+    month: date, clubs: list[ClubWatch], details: bool, watches: dict[date, list[Venue]] | None = None
+) -> str:
+    """Ответ /status: `month` — что проверяется, по строке на клуб; `details` — с подробностями сбоя, для владельца;
+    `watches` — даты, за которыми следит человек, и клубы каждой, без них блока о слежении нет."""
     lines = [f'Запись на {month:%m.%Y}:']
     for club in clubs:
         title, last = VENUE_TITLES[club.venue], club.last
@@ -241,6 +255,9 @@ def format_status(month: date, clubs: list[ClubWatch], details: bool) -> str:
         else:
             line = f'{title}: проверяю раз в час, последняя проверка {last.at:%d.%m %H:%M} — ещё не открыта.'
         lines.append(line)
+    if watches:
+        lines += ['', 'Слежу за датами:']
+        lines += [f'{day_title(day)} — {_venue_titles(venues)}' for day, venues in watches.items()]
     return '\n'.join(lines)
 
 

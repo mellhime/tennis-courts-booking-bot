@@ -21,7 +21,9 @@ from tennis_booking.bot_messages import (
     format_lunda_open,
     format_month_open,
     format_new_slots,
+    format_not_watching,
     format_status,
+    format_unwatched,
     format_users,
     format_watch_added,
     format_watch_limit,
@@ -403,3 +405,25 @@ def test_other_answers_to_the_watch_button():
 def test_help_tells_about_watching_a_day(text):
     [line] = [line for line in text.split('\n') if '«Следить за кортами на эту дату»' in line]
     assert 'раз в полчаса' in line
+
+
+def test_answers_to_the_unwatch_button():
+    assert format_unwatched(date(2027, 1, 15)) == 'Больше не слежу за 15.01.'
+    assert format_not_watching(date(2027, 1, 15)) == 'Уже не слежу за 15.01.'
+
+
+def test_format_status_lists_watched_days_after_the_month():
+    club = ClubWatch(Venue.SPARTAK, None, False, None)
+    watches = {date(2027, 1, 14): [Venue.SPARTAK, Venue.LUNDA], date(2027, 1, 20): [Venue.LUNDA]}
+
+    assert format_status(JANUARY, [club], details=False, watches=watches) == (
+        'Запись на 01.2027:\nСпартак: проверяю раз в час, результата ещё нет.\n\n'
+        'Слежу за датами:\n14.01 (чт) — Спартак, Связист\n20.01 (ср) — Связист'
+    )
+    assert 'Слежу за датами' not in format_status(JANUARY, [club], details=False, watches={})
+
+
+@pytest.mark.parametrize('text', [HELP, OWNER_HELP])
+def test_help_says_that_status_lists_watched_days(text):
+    [status] = [line for line in text.splitlines() if line.startswith('«Статус»')]
+    assert 'за какими датами слежу' in status
